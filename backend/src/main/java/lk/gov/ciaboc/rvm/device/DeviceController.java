@@ -75,7 +75,7 @@ public class DeviceController {
         d.setDeviceType(r.deviceType().trim());
         d.setDescription(r.description() == null || r.description().isBlank() ? null : r.description().trim());
         d.setReceivedBy(CurrentUser.email());
-        devices.saveAndFlush(d);   // flush now so a duplicate tag fails here with a clear message
+        devices.save(d);   // written now, so a duplicate tag fails here with a clear message
         audit.record("DEVICE_RECEIVED", "VISIT", v.getId(), Details.of("tag", d.getTagNo(), "type", d.getDeviceType()));
         return view(d, v);
     }

@@ -1,18 +1,17 @@
 package lk.gov.ciaboc.rvm.vehicle;
 
-import jakarta.persistence.*;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.mongodb.core.mapping.Document;
 import lombok.Getter;
 import lombok.Setter;
 
 import java.time.Instant;
 
-@Entity
-@Table(name = "vehicle")
+@Document("vehicle")
 @Getter
 @Setter
-public class Vehicle {
+public class Vehicle implements lk.gov.ciaboc.rvm.mongo.Sequenced {
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     private String plateNo;
     private String ownerType;

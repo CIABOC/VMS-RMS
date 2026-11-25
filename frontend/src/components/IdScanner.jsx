@@ -25,6 +25,8 @@ function ScannerPanel({ onClose, onResult, photoRequired, confirmLabel }) {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const streamRef = useRef(null);
+  const [scanMode, setScanMode] = useState('handheld');
+  const [scannerText, setScannerText] = useState('');
   const [cameras, setCameras] = useState([]);
   const [deviceId, setDeviceId] = useState('');       // camera shown in the picker
   const [requestedId, setRequestedId] = useState(''); // camera the receptionist chose ('' = default)
@@ -39,6 +41,8 @@ function ScannerPanel({ onClose, onResult, photoRequired, confirmLabel }) {
     let cancelled = false;
     setReady(false);
     setCamError('');
+
+    if (scanMode !== 'camera') return undefined;
 
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
       setCamError('The camera can only be used when the system is opened over HTTPS (or on localhost). Ask the administrator to enable HTTPS.');
@@ -81,7 +85,7 @@ function ScannerPanel({ onClose, onResult, photoRequired, confirmLabel }) {
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     };
-  }, [requestedId]);
+  }, [requestedId, scanMode]);
 
   useEffect(() => () => photo && URL.revokeObjectURL(photo.url), [photo]);
 
@@ -92,7 +96,7 @@ function ScannerPanel({ onClose, onResult, photoRequired, confirmLabel }) {
   }, []);
 
   useEffect(() => {
-    if (!ready || !scanning) return undefined;
+    if (scanMode !== 'camera' || !ready || !scanning) return undefined;
     let busy = false;
     let native = null;
     let zxing = null;
@@ -145,7 +149,7 @@ function ScannerPanel({ onClose, onResult, photoRequired, confirmLabel }) {
     }, SCAN_EVERY_MS);
 
     return () => clearInterval(timer);
-  }, [ready, scanning, handleDecoded]);
+  }, [ready, scanning, scanMode, handleDecoded]);
 
   // ---- photo capture
   const capture = () => {
@@ -162,7 +166,25 @@ function ScannerPanel({ onClose, onResult, photoRequired, confirmLabel }) {
     }, 'image/jpeg', 0.9);
   };
 
-  const rescan = () => { setDetails(null); setScanning(true); };
+  const rescan = () => { setDetails(null); setScannerText(''); setScanning(true); };
+  const handleDeviceKeyDown = (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    const text = event.currentTarget.value;
+    if (!text.trim()) return;
+    handleDecoded(text);
+    setScannerText('');
+  };
+
+  useEffect(() => {
+    if (scanMode !== 'handheld' || !scannerText.trim() || details) return undefined;
+    const timer = setTimeout(() => {
+      handleDecoded(scannerText);
+      setScannerText('');
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [details, handleDecoded, scanMode, scannerText]);
+
   const canConfirm = photoRequired ? !!photo : !!(details || photo);
 
   const confirm = () => onResult({
@@ -179,7 +201,25 @@ function ScannerPanel({ onClose, onResult, photoRequired, confirmLabel }) {
 
   return (
     <div className="scanner">
-      {camError ? (
+      <div className="row" style={{ marginBottom: 10 }}>
+        <button type="button" className={`btn${scanMode === 'camera' ? ' primary' : ''}`} onClick={() => setScanMode('camera')}>Camera</button>
+        <button type="button" className={`btn${scanMode === 'handheld' ? ' primary' : ''}`} onClick={() => setScanMode('handheld')}>Handheld scanner</button>
+      </div>
+      {scanMode === 'handheld' ? (
+        <div>
+          <Field label="Scan barcode with handheld scanner" hint="Point the scanner at the barcode on the back of the ID card and scan it. For a document without a barcode, select Camera to capture a photo and enter the details manually.">
+            <input
+              autoFocus
+              value={scannerText}
+              onChange={(event) => setScannerText(event.target.value)}
+              onKeyDown={handleDeviceKeyDown}
+              placeholder="Click here, then scan the ID"
+              autoComplete="off"
+            />
+          </Field>
+          {details && <button type="button" className="btn" onClick={rescan}>Scan barcode again</button>}
+        </div>
+      ) : camError ? (
         <div className="alert serious" role="alert">{camError}</div>
       ) : (
         <>

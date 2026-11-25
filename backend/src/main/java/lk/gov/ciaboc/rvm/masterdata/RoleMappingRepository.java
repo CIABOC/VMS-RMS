@@ -1,9 +1,9 @@
 package lk.gov.ciaboc.rvm.masterdata;
 
-import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.mongodb.repository.MongoRepository;
 
 import java.util.List;
 
-public interface RoleMappingRepository extends JpaRepository<RoleMapping, Long> {
+public interface RoleMappingRepository extends MongoRepository<RoleMapping, Long> {
     List<RoleMapping> findAllByOrderBySsoGroupAsc();
 }

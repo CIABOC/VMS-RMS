@@ -2,7 +2,6 @@ package lk.gov.ciaboc.rvm.audit;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import jakarta.persistence.EntityManager;
 import lk.gov.ciaboc.rvm.common.CurrentUser;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -28,12 +27,10 @@ public class AuditService {
 
     private final AuditEventRepository repo;
     private final ObjectMapper json;
-    private final EntityManager em;
 
-    public AuditService(AuditEventRepository repo, ObjectMapper json, EntityManager em) {
+    public AuditService(AuditEventRepository repo, ObjectMapper json) {
         this.repo = repo;
         this.json = json;
-        this.em = em;
     }
 
     public record ChainCheck(boolean valid, long checked, Long brokenAtId, Instant checkedAt) {}
@@ -41,12 +38,12 @@ public class AuditService {
     /** Records an event inside the caller's transaction, so the audit row and the change commit together. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void record(String action, String entityType, Object entityId, Map<String, ?> details) {
-        // Serialise writers so two events never share the same previous hash.
-        em.createNativeQuery("SELECT pg_advisory_xact_lock(4242001)").getSingleResult();
+        // DEMO (MongoDB): no advisory lock. The unique index on prevHash (ux_audit_prev_hash) makes a
+        // concurrent writer that read the same previous hash fail and roll back instead of forking the chain.
 
         String prev = repo.findTopByOrderByIdDesc().map(AuditEvent::getHash).orElse(GENESIS);
         AuditEvent e = new AuditEvent();
-        e.setOccurredAt(Instant.now().truncatedTo(ChronoUnit.MICROS));   // PostgreSQL stores microseconds
+        e.setOccurredAt(Instant.now().truncatedTo(ChronoUnit.MICROS));   // kept exactly in occurredAtExact
         e.setActor(CurrentUser.email());
         e.setAction(action);
         e.setEntityType(entityType);
@@ -70,7 +67,6 @@ public class AuditService {
                     return new ChainCheck(false, checked, e.getId(), Instant.now());
                 }
                 expectedPrev = e.getHash();
-                em.detach(e);
             }
         }
         return new ChainCheck(true, checked, null, Instant.now());

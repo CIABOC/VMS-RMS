@@ -1,16 +1,15 @@
 package lk.gov.ciaboc.rvm.masterdata;
 
-import jakarta.persistence.*;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.mongodb.core.mapping.Document;
 import lombok.Getter;
 import lombok.Setter;
 
-@Entity
-@Table(name = "visitor_category")
+@Document("visitor_category")
 @Getter
 @Setter
-public class VisitorCategory {
+public class VisitorCategory implements lk.gov.ciaboc.rvm.mongo.Sequenced {
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     private String code;
     private String name;

@@ -1,27 +1,26 @@
 package lk.gov.ciaboc.rvm.audit;
 
-import jakarta.persistence.criteria.Predicate;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
-import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /** Screen 15 - audit log. */
 @RestController
 @RequestMapping("/api/audit")
 @PreAuthorize("hasAnyRole('SYSTEM_ADMIN','SECURITY_SUPERVISOR')")
 public class AuditController {
-    private final AuditEventRepository repo;
+    private final MongoTemplate mongo;
     private final AuditService audit;
 
-    public AuditController(AuditEventRepository repo, AuditService audit) {
-        this.repo = repo;
+    public AuditController(MongoTemplate mongo, AuditService audit) {
+        this.mongo = mongo;
         this.audit = audit;
     }
 
@@ -36,25 +35,27 @@ public class AuditController {
                                          @RequestParam(required = false) Instant to,
                                          @RequestParam(defaultValue = "0") int page,
                                          @RequestParam(defaultValue = "50") int size) {
-        Specification<AuditEvent> spec = (root, q, cb) -> {
-            List<Predicate> p = new ArrayList<>();
-            if (notBlank(actor)) p.add(cb.like(cb.lower(root.get("actor")), "%" + actor.toLowerCase() + "%"));
-            if (notBlank(action)) p.add(cb.equal(root.get("action"), action));
-            if (notBlank(entityType)) p.add(cb.equal(root.get("entityType"), entityType));
-            if (notBlank(entityId)) p.add(cb.equal(root.get("entityId"), entityId));
-            if (from != null) p.add(cb.greaterThanOrEqualTo(root.get("occurredAt"), from));
-            if (to != null) p.add(cb.lessThan(root.get("occurredAt"), to));
-            return cb.and(p.toArray(Predicate[]::new));
-        };
-        Page<AuditEvent> result = repo.findAll(spec,
-                PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 200), Sort.by(Sort.Direction.DESC, "id")));
-        return new PageResult<>(result.getContent(), result.getNumber(), result.getSize(),
-                result.getTotalElements(), result.getTotalPages());
+        Criteria c = new Criteria();
+        if (notBlank(actor)) c.and("actor").regex(Pattern.quote(actor), "i");
+        if (notBlank(action)) c.and("action").is(action);
+        if (notBlank(entityType)) c.and("entityType").is(entityType);
+        if (notBlank(entityId)) c.and("entityId").is(entityId);
+        if (from != null || to != null) {
+            Criteria t = c.and("occurredAt");
+            if (from != null) t.gte(from);
+            if (to != null) t.lt(to);
+        }
+        int p = Math.max(page, 0);
+        int s = Math.min(Math.max(size, 1), 200);
+        long total = mongo.count(Query.query(c), AuditEvent.class);
+        List<AuditEvent> items = mongo.find(Query.query(c).with(Sort.by(Sort.Direction.DESC, "id"))
+                .skip((long) p * s).limit(s), AuditEvent.class);
+        return new PageResult<>(items, p, s, total, (int) ((total + s - 1) / s));
     }
 
     @GetMapping("/actions")
     public List<String> actions() {
-        return repo.distinctActions();
+        return mongo.findDistinct(new Query(), "action", AuditEvent.class, String.class).stream().sorted().toList();
     }
 
     @GetMapping("/verify")

@@ -1,21 +1,24 @@
 package lk.gov.ciaboc.rvm.masterdata;
 
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Modifying;
-import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.mongodb.repository.MongoRepository;
+import org.springframework.data.mongodb.repository.Query;
+import org.springframework.data.mongodb.repository.Update;
 
 import java.util.List;
 import java.util.Optional;
 
-public interface AcknowledgementTextRepository extends JpaRepository<AcknowledgementText, Long> {
+public interface AcknowledgementTextRepository extends MongoRepository<AcknowledgementText, Long> {
     Optional<AcknowledgementText> findFirstByActiveTrue();
 
     List<AcknowledgementText> findAllByOrderByVersionDesc();
 
-    @Query("select coalesce(max(a.version), 0) from AcknowledgementText a")
-    int maxVersion();
+    Optional<AcknowledgementText> findFirstByOrderByVersionDesc();
 
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("update AcknowledgementText a set a.active = false where a.active = true")
-    void deactivateAll();
+    default int maxVersion() {
+        return findFirstByOrderByVersionDesc().map(AcknowledgementText::getVersion).orElse(0);
+    }
+
+    @Query("{ 'active': true }")
+    @Update("{ '$set': { 'active': false } }")
+    long deactivateAll();
 }

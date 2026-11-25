@@ -1,6 +1,5 @@
 package lk.gov.ciaboc.rvm.visit;
 
-import jakarta.persistence.EntityManager;
 import lk.gov.ciaboc.rvm.appointment.Appointment;
 import lk.gov.ciaboc.rvm.appointment.AppointmentRepository;
 import lk.gov.ciaboc.rvm.audit.AuditEventRepository;
@@ -50,13 +49,12 @@ public class VisitService {
     private final AuditService audit;
     private final SettingsService settings;
     private final AppProperties props;
-    private final EntityManager em;
 
     public VisitService(VisitRepository visits, VisitItemRepository items, VisitorRepository visitors,
                         VisitorCategoryRepository categories, StaffUserRepository staff,
                         AppointmentRepository appointments, AcknowledgementTextRepository ackTexts,
                         DeviceCustodyRepository devices, AuditEventRepository auditEvents, AuditService audit,
-                        SettingsService settings, AppProperties props, EntityManager em) {
+                        SettingsService settings, AppProperties props) {
         this.visits = visits;
         this.items = items;
         this.visitors = visitors;
@@ -69,7 +67,6 @@ public class VisitService {
         this.audit = audit;
         this.settings = settings;
         this.props = props;
-        this.em = em;
     }
 
     // ------------------------------------------------------------------ queries
@@ -214,8 +211,8 @@ public class VisitService {
         AcknowledgementText ack = ackTexts.findFirstByActiveTrue()
                 .orElseThrow(() -> ApiException.conflict("No acknowledgement text is published. Ask a System Administrator."));
 
-        // Serialise token allocation for the day; the unique constraint is the final guard.
-        em.createNativeQuery("SELECT pg_advisory_xact_lock(4242002)").getSingleResult();
+        // DEMO (MongoDB): no advisory lock; the unique index ux_visit_token is the guard against two
+        // receptionists taking the same token at the same moment (the second one is asked to retry).
         v.setTokenNo(visits.maxToken(v.getVisitDate()) + 1);
         v.setAckTextId(ack.getId());
         v.setAckLanguage(r.language());

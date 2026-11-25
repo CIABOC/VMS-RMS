@@ -1,21 +1,20 @@
 package lk.gov.ciaboc.rvm.device;
 
-import jakarta.persistence.*;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.mongodb.core.mapping.Document;
 import lombok.Getter;
 import lombok.Setter;
 
 import java.time.Instant;
 
-@Entity
-@Table(name = "device_custody")
+@Document("device_custody")
 @Getter
 @Setter
-public class DeviceCustody {
+public class DeviceCustody implements lk.gov.ciaboc.rvm.mongo.Sequenced {
     public static final String HELD = "HELD";
     public static final String RETURNED = "RETURNED";
 
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     private Long visitId;
     private String tagNo;

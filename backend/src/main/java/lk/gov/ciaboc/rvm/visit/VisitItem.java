@@ -1,19 +1,18 @@
 package lk.gov.ciaboc.rvm.visit;
 
-import jakarta.persistence.*;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.mongodb.core.mapping.Document;
 import lombok.Getter;
 import lombok.Setter;
 
 import java.time.Instant;
 
 /** An item a visitor declares on arrival (documents, parcels, equipment). */
-@Entity
-@Table(name = "visit_item")
+@Document("visit_item")
 @Getter
 @Setter
-public class VisitItem {
+public class VisitItem implements lk.gov.ciaboc.rvm.mongo.Sequenced {
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     private Long visitId;
     private String description;

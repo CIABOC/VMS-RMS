@@ -9,7 +9,11 @@ import lk.gov.ciaboc.rvm.config.AppProperties;
 import lk.gov.ciaboc.rvm.masterdata.SettingsService;
 import lk.gov.ciaboc.rvm.security.Role;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.bson.Document;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.aggregation.Aggregation;
+import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,16 +28,16 @@ import java.util.stream.Collectors;
 public class GateService {
     private final VehicleRepository vehicles;
     private final VehicleMovementRepository movements;
-    private final JdbcTemplate jdbc;
+    private final MongoTemplate mongo;
     private final AuditService audit;
     private final SettingsService settings;
     private final AppProperties props;
 
-    public GateService(VehicleRepository vehicles, VehicleMovementRepository movements, JdbcTemplate jdbc,
+    public GateService(VehicleRepository vehicles, VehicleMovementRepository movements, MongoTemplate mongo,
                        AuditService audit, SettingsService settings, AppProperties props) {
         this.vehicles = vehicles;
         this.movements = movements;
-        this.jdbc = jdbc;
+        this.mongo = mongo;
         this.audit = audit;
         this.settings = settings;
         this.props = props;
@@ -150,15 +154,16 @@ public class GateService {
     public List<InsideVehicle> inside() {
         int maxHours = settings.getInt(SettingsService.VEHICLE_MAX_STAY_HOURS);
         Map<Long, Instant> since = new LinkedHashMap<>();
-        jdbc.query("""
-                SELECT vehicle_id, occurred_at FROM (
-                    SELECT DISTINCT ON (vehicle_id) vehicle_id, direction, occurred_at
-                    FROM vehicle_movement WHERE decision = 'ADMITTED'
-                    ORDER BY vehicle_id, occurred_at DESC, id DESC) last
-                WHERE direction = 'ENTRY' ORDER BY occurred_at
-                """, rs -> {
-            since.put(rs.getLong(1), rs.getTimestamp(2).toInstant());
-        });
+        // Vehicles whose latest admitted movement is an entry, oldest first.
+        Aggregation latest = Aggregation.newAggregation(
+                Aggregation.match(Criteria.where("decision").is(VehicleMovement.ADMITTED)),
+                Aggregation.sort(Sort.by(Sort.Order.asc("vehicleId"), Sort.Order.desc("occurredAt"), Sort.Order.desc("_id"))),
+                Aggregation.group("vehicleId").first("direction").as("direction").first("occurredAt").as("occurredAt"),
+                Aggregation.match(Criteria.where("direction").is(VehicleMovement.ENTRY)),
+                Aggregation.sort(Sort.by("occurredAt")));
+        for (Document d : mongo.aggregate(latest, "vehicle_movement", Document.class).getMappedResults()) {
+            since.put(((Number) d.get("_id")).longValue(), d.getDate("occurredAt").toInstant());
+        }
         Map<Long, Vehicle> byId = vehicles.findAllById(since.keySet()).stream()
                 .collect(Collectors.toMap(Vehicle::getId, Function.identity()));
         Instant now = Instant.now();

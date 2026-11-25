@@ -1,19 +1,18 @@
 package lk.gov.ciaboc.rvm.visitor;
 
-import jakarta.persistence.*;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.mongodb.core.mapping.Document;
 import lombok.Getter;
 import lombok.Setter;
 
 import java.time.Instant;
 import java.time.LocalDate;
 
-@Entity
-@Table(name = "visitor")
+@Document("visitor")
 @Getter
 @Setter
-public class Visitor {
+public class Visitor implements lk.gov.ciaboc.rvm.mongo.Sequenced {
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     private String fullName;
     private String idType;
@@ -24,8 +23,8 @@ public class Visitor {
     private String address;
     private LocalDate dateOfBirth;
 
-    // The scan bytes (id_scan, id_scan_content_type) are deliberately not mapped so searches never load them.
-    // VisitorController reads and writes them with JDBC.
+    // The scan bytes are deliberately kept out of this document so searches never load them.
+    // DEMO (MongoDB): VisitorController keeps them in the "visitor_id_scan" collection (_id = visitor id).
     private Instant idScanAt;
 
     private Instant createdAt = Instant.now();
