@@ -1,7 +1,5 @@
 package lk.gov.ciaboc.rvm.card;
 
-import lk.gov.ciaboc.rvm.mongo.UnitOfWork;
-
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lk.gov.ciaboc.rvm.audit.AuditService;
@@ -54,17 +52,15 @@ public class CardService {
     private final AuditService audit;
     private final ObjectMapper json;
     private final AppProperties props;
-    private final UnitOfWork uow;
 
     public CardService(VisitorCardRepository cards, VisitRepository visits, CardSigner signer,
-                       AuditService audit, ObjectMapper json, AppProperties props, UnitOfWork uow) {
+                       AuditService audit, ObjectMapper json, AppProperties props) {
         this.cards = cards;
         this.visits = visits;
         this.signer = signer;
         this.audit = audit;
         this.json = json;
         this.props = props;
-        this.uow = uow;
     }
 
     public record CardPayload(String text, int bytes, List<String> omitted) {}
@@ -139,7 +135,7 @@ public class CardService {
         // Any earlier card for this visit (including the same card written again) is replaced.
         cards.findFirstByVisitIdAndStatus(visitId, VisitorCard.ISSUED)
                 .ifPresent(prev -> close(prev, VisitorCard.REPLACED, "Replaced by card " + uid, false));
-        uow.flush();   // DEMO (MongoDB): write the closed cards before the new one (unique active-card index)
+        cards.flush();
 
         VisitorCard c = new VisitorCard();
         c.setVisitId(visitId);

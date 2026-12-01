@@ -1,18 +1,19 @@
 package lk.gov.ciaboc.rvm.masterdata;
 
-import org.springframework.data.annotation.Id;
-import org.springframework.data.mongodb.core.mapping.Document;
+import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 
 import java.time.Instant;
 
 /** Versioned visitor acknowledgement in English, Sinhala and Tamil. Versions are never edited, only superseded. */
-@Document("acknowledgement_text")
+@Entity
+@Table(name = "acknowledgement_text")
 @Getter
 @Setter
-public class AcknowledgementText implements lk.gov.ciaboc.rvm.mongo.Sequenced {
+public class AcknowledgementText {
     @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     private int version;
     private String textEn;

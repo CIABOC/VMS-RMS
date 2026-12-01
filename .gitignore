@@ -15,6 +15,5 @@ frontend/dist/
 *.iml
 .DS_Store
 
-# DEMO mongo import tool / local database backups (contain personal data)
-scripts/mongo-import/node_modules/
+# local database backups (contain personal data)
 database/backups/

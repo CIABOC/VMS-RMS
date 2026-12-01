@@ -3,7 +3,7 @@
 **Application:** CIABOC Reception, Visitor Management & Vehicle Movement Management (RVM & VMM)
 **Prepared for:** Consolidated Lanka Government Cloud (LGC) tenant request
 **Assessment date:** 2026-11-27
-**Basis:** Source code, Dockerfiles, `docker-compose.yml`, `application.yml`, `pom.xml`, `package.json`, Flyway SQL migrations, nginx configuration and the NFC bridge. Branch `main` (PostgreSQL) is the production target. Branch `demo/mongodb-atlas` (commit `c51f166`) was also reviewed, because it is the branch currently checked out.
+**Basis:** Source code, Dockerfiles, `docker-compose.yml`, `application.yml`, `pom.xml`, `package.json`, Flyway SQL migrations, nginx configuration and the NFC bridge. The application runs on PostgreSQL.
 
 > **Legend.** **[C] Confirmed**: read directly from the code or configuration. **[E] Estimated**: an engineering estimate, with the reasoning given. **[Q] To confirm**: information that is missing and must come from the developers or stakeholders.
 > No passwords, connection strings, keys or tokens appear in this report.
@@ -36,7 +36,6 @@
 | Backend | Java with Spring Boot (Web, Security, Data JPA, Validation, Actuator, AOP) | Java 21 (Eclipse Temurin), Spring Boot 3.5.0 |
 | Backend build | Maven | `maven:3.9-eclipse-temurin-21` |
 | Database (production target, `main`) | PostgreSQL; schema managed by Flyway | PostgreSQL 16; `btree_gist` extension required |
-| Database (demo branch only) | MongoDB Atlas (an external SaaS) | MongoDB 8.0. **Not intended for production** (see §10) |
 | Packaging | Docker images for the backend and frontend; `docker-compose.yml` | Compose file labelled "Local / test stack" |
 | Client-side helper | NFC bridge: a single Java file run on each reception PC | JDK 17 or later |
 
@@ -71,7 +70,6 @@ A **monolith with three tiers**: one stateless SPA, one Spring Boot API (a singl
 | **PostgreSQL 16** | All data, including ID scan images (`BYTEA`) and signatures (base64 PNG in `TEXT`). Enforces integrity rules: one active acknowledgement, no overlapping appointments (exclusion constraint via `btree_gist`), unique daily tokens, an append-only audit table (triggers) | LGC: database server |
 | **NFC bridge** | Lets the browser write, read and erase visitor NFC cards through a USB reader. Listens on `127.0.0.1:47800` only, with an origin allow-list | **Not in LGC.** Runs on each reception PC |
 | `scripts/smoke-test.mjs` | End-to-end API test (111 checks). Needs an **empty** database. **Must never be run against production** | CI or test environment only |
-| `scripts/mongo-import` | Copies data from PostgreSQL to Atlas (demo branch only) | Developer machine only; not deployed |
 
 ---
 
@@ -117,10 +115,9 @@ Storage on the application VM holds the OS (about 20 GB), Docker images (about 1
 - **PostgreSQL 16**, with schema migrations V1–V5 applied automatically by Flyway at backend start-up.
 - Features required: **the `btree_gist` extension** (`CREATE EXTENSION`), **PL/pgSQL triggers** (to make the audit log append-only), a **GiST exclusion constraint**, **partial unique indexes**, and **`pg_advisory_xact_lock`** (which serialises the audit hash chain and queue-token allocation).
 - One database (`ciaboc_rvm`) and one schema. There are 14 tables: staff, roles, settings, categories, acknowledgements, visitors, visits, items, appointments, device custody, visitor cards, vehicles, vehicle movements and audit events.
-- MongoDB Atlas is used **only** on the demo branch. Do not provision MongoDB for this application in LGC unless the stakeholders formally choose it (see §10).
 
 ### 3.2 Storage estimate [E]
-The codebase gives no visitor volumes. Data held after the demo import was very small (about 150 records). Size the database with the unit rates below once daily volumes are known **[Q]**.
+The codebase gives no visitor volumes. Size the database with the unit rates below once daily volumes are known **[Q]**.
 
 | Data | Unit size [E] | Growth driver |
 |---|---|---|
@@ -182,7 +179,6 @@ The codebase gives no visitor volumes. Data held after the demo import was very 
 | `APP_CARD_SECRET` | HMAC key for NFC card signing (32+ characters, **must stay stable**). Required in `sso` mode | **Yes** |
 | `SESSION_COOKIE_SECURE` | `true` behind HTTPS | No |
 | `SESSION_TIMEOUT`, `SERVER_PORT` | Optional (defaults: 30 min, 8080) | No |
-| `MONGODB_URI`, `MONGODB_DATABASE` | Demo branch only. Not used in production | **Yes** (URI holds credentials) |
 | `VITE_NFC_BRIDGE_URL` | Frontend **build-time** override of the bridge address | No |
 | `NFC_BRIDGE_ALLOWED_ORIGINS`, `NFC_BRIDGE_PORT` | Set on each reception PC, not in LGC | No |
 
@@ -474,7 +470,7 @@ All figures are **[E]** estimates for a single-site internal workload. Review th
 | B1 | **SSO not implemented.** Production cannot run in `dev` mode, which allows sign-in with an e-mail address only | Go-live blocker | Developers + identity team |
 | B2 | **TLS certificate and HTTPS hostname** | Camera ID scanning and `Secure` cookies fail without HTTPS | Infrastructure |
 | B3 | **The frontend nginx CSP blocks the NFC bridge.** `default-src 'self'` with no `connect-src` stops the browser from calling `http://127.0.0.1:47800` when the app is served from the nginx image (it works only in the Vite dev server). The CSP must allow the bridge origin. This is a configuration change for the developers; it was not made as part of this assessment | NFC card issue, check and erase are broken in the Docker/production deployment | Developers |
-| B4 | **Database choice.** The current branch runs on MongoDB Atlas, an external SaaS, for a demo. Production must use PostgreSQL 16 (`main`) inside LGC. The demo copy of personal data in Atlas, and any local `database/backups/` dumps, should be deleted when the demo ends | Data residency and data protection | Developers + data owner |
+| B4 | **Database.** Production uses PostgreSQL 16 inside LGC. Any local `database/backups/` dumps hold personal data and should be deleted when no longer needed | Data residency and data protection | Developers + data owner |
 | B5 | **Production compose or manifest.** The existing compose is for local/test use and publishes PostgreSQL port 5432 | Security and operability | Developers / DevOps |
 | B6 | **CI/CD pipeline and private registry** | Repeatable, auditable deployments | DevOps |
 | B7 | **Supported build images.** Node 20 is end-of-life; pin and refresh the base images; update Spring Boot to the latest 3.5.x patch | Security patching | Developers |

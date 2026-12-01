@@ -13,11 +13,7 @@ import lk.gov.ciaboc.rvm.visit.Visit;
 import lk.gov.ciaboc.rvm.visit.VisitDtos.VisitSummary;
 import lk.gov.ciaboc.rvm.visit.VisitRepository;
 import lk.gov.ciaboc.rvm.visit.VisitStatus;
-import lk.gov.ciaboc.rvm.masterdata.VisitorCategory;
-import lk.gov.ciaboc.rvm.staff.StaffUser;
-import org.springframework.data.mongodb.core.MongoTemplate;
-import org.springframework.data.mongodb.core.query.Criteria;
-import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,13 +21,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.sql.Date;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
-import java.util.function.Function;
-import java.util.function.Predicate;
-import java.util.stream.Collectors;
 
 /** Screens 02, 11 and 13. Everything is computed live from the database - no cached or sample figures. */
 @RestController
@@ -42,16 +36,16 @@ public class DashboardController {
     private final GateService gate;
     private final SettingsService settings;
     private final AppProperties props;
-    private final MongoTemplate mongo;
+    private final JdbcTemplate jdbc;
 
     public DashboardController(VisitRepository visits, DeviceCustodyRepository devices, GateService gate,
-                               SettingsService settings, AppProperties props, MongoTemplate mongo) {
+                               SettingsService settings, AppProperties props, JdbcTemplate jdbc) {
         this.visits = visits;
         this.devices = devices;
         this.gate = gate;
         this.settings = settings;
         this.props = props;
-        this.mongo = mongo;
+        this.jdbc = jdbc;
     }
 
     public record Alert(String severity, String message, Long visitId) {}
@@ -146,62 +140,57 @@ public class DashboardController {
         if (days < 1 || days > 366) throw ApiException.badRequest("Choose between 1 and 366 days");
         LocalDate to = props.today();
         LocalDate from = to.minusDays(days - 1L);
+        Date f = Date.valueOf(from), t = Date.valueOf(to);
         Instant fi = from.atStartOfDay(props.zone()).toInstant();
         Instant ti = to.plusDays(1).atStartOfDay(props.zone()).toInstant();
 
-        // DEMO (MongoDB): the SQL aggregates are computed here from the period's visits (ids only, no joins).
-        List<Visit> period = mongo.find(Query.query(Criteria.where("visitDate").gte(from).lte(to)), Visit.class);
-        Map<Long, String> categoryNames = mongo.findAll(VisitorCategory.class).stream()
-                .collect(Collectors.toMap(VisitorCategory::getId, VisitorCategory::getName));
-        Map<Long, String> departments = mongo.findAll(StaffUser.class).stream()
-                .collect(Collectors.toMap(StaffUser::getId, s -> s.getDepartment() == null ? "Not set" : s.getDepartment()));
+        List<DayCount> byDay = jdbc.query("""
+                SELECT visit_date, count(*),
+                       count(*) FILTER (WHERE status = 'COMPLETED' AND entry_approved_at IS NOT NULL),
+                       -- a declined visitor is checked out without ever entering
+                       count(*) FILTER (WHERE status = 'DECLINED' OR (status = 'COMPLETED' AND entry_approved_at IS NULL)),
+                       count(*) FILTER (WHERE status = 'CANCELLED')
+                FROM visit WHERE visit_date BETWEEN ? AND ? GROUP BY visit_date ORDER BY visit_date
+                """, (rs, i) -> new DayCount(rs.getDate(1).toLocalDate(), rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getLong(5)), f, t);
 
-        Predicate<Visit> completed = v -> v.getStatus() == VisitStatus.COMPLETED && v.getEntryApprovedAt() != null;
-        // a declined visitor is checked out without ever entering
-        Predicate<Visit> declined = v -> v.getStatus() == VisitStatus.DECLINED
-                || (v.getStatus() == VisitStatus.COMPLETED && v.getEntryApprovedAt() == null);
-        List<DayCount> byDay = period.stream().collect(Collectors.groupingBy(Visit::getVisitDate, TreeMap::new, Collectors.toList()))
-                .entrySet().stream().map(e -> new DayCount(e.getKey(), e.getValue().size(),
-                        e.getValue().stream().filter(completed).count(),
-                        e.getValue().stream().filter(declined).count(),
-                        e.getValue().stream().filter(v -> v.getStatus() == VisitStatus.CANCELLED).count()))
-                .toList();
+        List<NamedCount> byCategory = jdbc.query("""
+                SELECT c.name, count(*) FROM visit v JOIN visitor_category c ON c.id = v.category_id
+                WHERE v.visit_date BETWEEN ? AND ? GROUP BY c.name ORDER BY count(*) DESC
+                """, (rs, i) -> new NamedCount(rs.getString(1), rs.getLong(2)), f, t);
 
-        List<NamedCount> byCategory = countBy(period, v -> categoryNames.getOrDefault(v.getCategoryId(), "Unknown"));
-        List<NamedCount> byDepartment = countBy(period, v -> departments.getOrDefault(v.getHostId(), "Not set"));
-        List<NamedCount> outcomes = countBy(period, v -> v.getStatus().name());
+        List<NamedCount> byDepartment = jdbc.query("""
+                SELECT coalesce(s.department, 'Not set'), count(*) FROM visit v JOIN staff_user s ON s.id = v.host_id
+                WHERE v.visit_date BETWEEN ? AND ? GROUP BY 1 ORDER BY count(*) DESC
+                """, (rs, i) -> new NamedCount(rs.getString(1), rs.getLong(2)), f, t);
 
-        long uniqueVisitors = period.stream().map(Visit::getVisitorId).distinct().count();
-        Double avgResponse = avgMinutes(period, Visit::getSignedAt, Visit::getHostRespondedAt);
-        Double avgVisit = avgMinutes(period, Visit::getEntryApprovedAt, Visit::getCheckedOutAt);
+        List<NamedCount> outcomes = jdbc.query("""
+                SELECT status, count(*) FROM visit WHERE visit_date BETWEEN ? AND ? GROUP BY status ORDER BY count(*) DESC
+                """, (rs, i) -> new NamedCount(rs.getString(1), rs.getLong(2)), f, t);
 
-        List<VehicleMovement> moves = mongo.find(Query.query(Criteria.where("occurredAt").gte(fi).lt(ti)), VehicleMovement.class);
-        List<VehicleDay> vehiclesByDay = moves.stream()
-                .collect(Collectors.groupingBy(m -> m.getOccurredAt().atZone(props.zone()).toLocalDate(), TreeMap::new, Collectors.toList()))
-                .entrySet().stream().map(e -> new VehicleDay(e.getKey(),
-                        e.getValue().stream().filter(m -> VehicleMovement.ENTRY.equals(m.getDirection())
-                                && VehicleMovement.ADMITTED.equals(m.getDecision())).count(),
-                        e.getValue().stream().filter(m -> VehicleMovement.DENIED.equals(m.getDecision())).count()))
-                .toList();
+        Map<String, Object> totals = jdbc.queryForMap("""
+                SELECT count(*) AS total, count(DISTINCT visitor_id) AS unique_visitors,
+                       avg(extract(epoch FROM host_responded_at - signed_at) / 60)
+                           FILTER (WHERE host_responded_at IS NOT NULL AND signed_at IS NOT NULL) AS avg_response,
+                       avg(extract(epoch FROM checked_out_at - entry_approved_at) / 60)
+                           FILTER (WHERE checked_out_at IS NOT NULL AND entry_approved_at IS NOT NULL) AS avg_visit
+                FROM visit WHERE visit_date BETWEEN ? AND ?
+                """, f, t);
+
+        List<VehicleDay> vehiclesByDay = jdbc.query("""
+                SELECT (occurred_at AT TIME ZONE ?)::date AS d,
+                       count(*) FILTER (WHERE direction = 'ENTRY' AND decision = 'ADMITTED'),
+                       count(*) FILTER (WHERE decision = 'DENIED')
+                FROM vehicle_movement WHERE occurred_at >= ? AND occurred_at < ? GROUP BY d ORDER BY d
+                """, (rs, i) -> new VehicleDay(rs.getDate(1).toLocalDate(), rs.getLong(2), rs.getLong(3)),
+                props.zone().getId(), java.sql.Timestamp.from(fi), java.sql.Timestamp.from(ti));
 
         return new ManagementDashboard(from, to,
-                period.size(), uniqueVisitors,
-                round(avgResponse), round(avgVisit),
+                ((Number) totals.get("total")).longValue(),
+                ((Number) totals.get("unique_visitors")).longValue(),
+                round(totals.get("avg_response")), round(totals.get("avg_visit")),
                 byDay, byCategory, byDepartment, outcomes, vehiclesByDay,
                 vehiclesByDay.stream().mapToLong(VehicleDay::entries).sum(),
                 vehiclesByDay.stream().mapToLong(VehicleDay::denied).sum());
-    }
-
-    private static List<NamedCount> countBy(List<Visit> visits, Function<Visit, String> key) {
-        return visits.stream().collect(Collectors.groupingBy(key, Collectors.counting())).entrySet().stream()
-                .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
-                .map(e -> new NamedCount(e.getKey(), e.getValue())).toList();
-    }
-
-    private static Double avgMinutes(List<Visit> visits, Function<Visit, Instant> start, Function<Visit, Instant> end) {
-        OptionalDouble avg = visits.stream().filter(v -> start.apply(v) != null && end.apply(v) != null)
-                .mapToDouble(v -> Duration.between(start.apply(v), end.apply(v)).toMillis() / 60000.0).average();
-        return avg.isPresent() ? avg.getAsDouble() : null;
     }
 
     private static Double round(Object o) {

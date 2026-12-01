@@ -1,22 +1,23 @@
 package lk.gov.ciaboc.rvm.vehicle;
 
-import org.springframework.data.annotation.Id;
-import org.springframework.data.mongodb.core.mapping.Document;
+import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 
 import java.time.Instant;
 
-@Document("vehicle_movement")
+@Entity
+@Table(name = "vehicle_movement")
 @Getter
 @Setter
-public class VehicleMovement implements lk.gov.ciaboc.rvm.mongo.Sequenced {
+public class VehicleMovement {
     public static final String ENTRY = "ENTRY";
     public static final String EXIT = "EXIT";
     public static final String ADMITTED = "ADMITTED";
     public static final String DENIED = "DENIED";
 
     @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     private Long vehicleId;
     private String direction;

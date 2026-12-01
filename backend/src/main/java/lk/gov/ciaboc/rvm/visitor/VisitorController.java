@@ -14,18 +14,14 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.bson.Document;
-import org.bson.types.Binary;
-import org.springframework.data.mongodb.core.MongoTemplate;
-import org.springframework.data.mongodb.core.query.Criteria;
-import org.springframework.data.mongodb.core.query.Query;
-import org.springframework.data.mongodb.core.query.Update;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -40,15 +36,12 @@ public class VisitorController {
 
     private final VisitorRepository visitors;
     private final AuditService audit;
-    /** DEMO (MongoDB): scan bytes live in their own collection, keyed by visitor id. */
-    private static final String SCANS = "visitor_id_scan";
+    private final JdbcTemplate jdbc;
 
-    private final MongoTemplate mongo;
-
-    public VisitorController(VisitorRepository visitors, AuditService audit, MongoTemplate mongo) {
+    public VisitorController(VisitorRepository visitors, AuditService audit, JdbcTemplate jdbc) {
         this.visitors = visitors;
         this.audit = audit;
-        this.mongo = mongo;
+        this.jdbc = jdbc;
     }
 
     public record VisitorRequest(
@@ -115,10 +108,9 @@ public class VisitorController {
         if (type == null || !SCAN_TYPES.contains(type)) throw ApiException.badRequest("Upload a JPEG, PNG or PDF scan");
         Visitor v = get(id);
         Instant now = Instant.now();
-        mongo.upsert(Query.query(Criteria.where("_id").is(id)),
-                new Update().set("data", new Binary(file.getBytes())).set("contentType", type).set("scannedAt", now), SCANS);
+        jdbc.update("UPDATE visitor SET id_scan = ?, id_scan_content_type = ?, id_scan_at = ? WHERE id = ?",
+                file.getBytes(), type, Timestamp.from(now), id);
         v.setIdScanAt(now);
-        visitors.save(v);
         audit.record("VISITOR_ID_SCANNED", "VISITOR", v.getId(), Details.of("contentType", type, "bytes", file.getSize()));
         return v;
     }
@@ -126,15 +118,16 @@ public class VisitorController {
     @GetMapping("/{id}/id-scan")
     @Transactional
     public ResponseEntity<byte[]> scan(@PathVariable Long id) {
-        Document doc = mongo.findById(id, Document.class, SCANS);
-        if (doc == null || doc.get("data") == null) throw ApiException.notFound("Identity scan");
-        Object data = doc.get("data");
-        byte[] bytes = data instanceof Binary b ? b.getData() : (byte[]) data;
+        List<ResponseEntity<byte[]>> rows = jdbc.query(
+                "SELECT id_scan, id_scan_content_type FROM visitor WHERE id = ? AND id_scan IS NOT NULL",
+                (rs, i) -> ResponseEntity.ok()
+                        .contentType(MediaType.parseMediaType(rs.getString(2)))
+                        .cacheControl(CacheControl.noStore())
+                        .body(rs.getBytes(1)),
+                id);
+        if (rows.isEmpty()) throw ApiException.notFound("Identity scan");
         audit.record("VISITOR_ID_SCAN_VIEWED", "VISITOR", id, null);   // viewing personal data is itself audited
-        return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(doc.getString("contentType")))
-                .cacheControl(CacheControl.noStore())
-                .body(bytes);
+        return rows.get(0);
     }
 
     private void apply(Visitor v, VisitorRequest r) {

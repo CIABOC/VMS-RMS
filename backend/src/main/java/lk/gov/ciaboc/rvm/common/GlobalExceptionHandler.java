@@ -48,8 +48,6 @@ public class GlobalExceptionHandler {
         else if (msg.contains("ux_visitor_identity")) friendly = "A visitor with this identity document already exists";
         else if (msg.contains("ux_staff_email")) friendly = "A staff member with this e-mail already exists";
         else if (msg.contains("ux_visit_token")) friendly = "Token allocation clashed, please try again";
-        else if (msg.contains("ux_visitor_card_active_uid")) friendly = "That card is already issued to another visitor";
-        else if (msg.contains("ux_audit_prev_hash")) friendly = "Another change was saved at the same moment, please try again";
         log.warn("Integrity violation: {}", msg);
         return body(HttpStatus.CONFLICT, friendly, null);
     }

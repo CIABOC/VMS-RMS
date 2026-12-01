@@ -1,48 +1,33 @@
 package lk.gov.ciaboc.rvm.visitor;
 
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.mongodb.repository.MongoRepository;
-import org.springframework.data.mongodb.repository.Query;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.regex.Pattern;
 
-public interface VisitorRepository extends MongoRepository<Visitor, Long> {
+public interface VisitorRepository extends JpaRepository<Visitor, Long> {
 
-    /** Name, document number or mobile contains the term (case-insensitive). */
-    default List<Visitor> search(String q, Pageable pageable) {
-        return searchRegex(escape(q), pageable);
-    }
+    @Query("""
+            select v from Visitor v
+            where lower(v.fullName) like lower(concat('%', :q, '%'))
+               or upper(v.idNumber) like upper(concat('%', :q, '%'))
+               or v.mobile like concat('%', :q, '%')
+            order by v.fullName
+            """)
+    List<Visitor> search(String q, Pageable pageable);
 
-    @Query(value = """
-            { '$or': [ { 'fullName': { '$regex': ?0, '$options': 'i' } },
-                       { 'idNumber': { '$regex': ?0, '$options': 'i' } },
-                       { 'mobile':   { '$regex': ?0 } } ] }
-            """, sort = "{ 'fullName': 1 }")
-    List<Visitor> searchRegex(String regex, Pageable pageable);
-
-    Optional<Visitor> findFirstByIdTypeAndIdNumberIgnoreCase(String idType, String idNumber);
-
-    default Optional<Visitor> findByIdentity(String idType, String idNumber) {
-        return findFirstByIdTypeAndIdNumberIgnoreCase(idType, idNumber);
-    }
+    @Query("select v from Visitor v where v.idType = :idType and upper(v.idNumber) = upper(:idNumber)")
+    Optional<Visitor> findByIdentity(String idType, String idNumber);
 
     /** Possible duplicates: same document number under any type, same mobile, or same name. */
-    default List<Visitor> possibleDuplicates(String idNumber, String mobile, String fullName, Pageable pageable) {
-        return possibleDuplicatesRegex("^" + escape(idNumber) + "$",
-                mobile == null || mobile.isEmpty() ? "\u0000no-mobile" : mobile,
-                "^" + escape(fullName) + "$", pageable);
-    }
-
-    @Query(value = """
-            { '$or': [ { 'idNumber': { '$regex': ?0, '$options': 'i' } },
-                       { 'mobile': ?1 },
-                       { 'fullName': { '$regex': ?2, '$options': 'i' } } ] }
-            """, sort = "{ 'fullName': 1 }")
-    List<Visitor> possibleDuplicatesRegex(String idNumberRegex, String mobile, String fullNameRegex, Pageable pageable);
-
-    private static String escape(String s) {
-        return s == null ? "" : Pattern.quote(s);
-    }
+    @Query("""
+            select v from Visitor v
+            where upper(v.idNumber) = upper(:idNumber)
+               or (:mobile <> '' and v.mobile = :mobile)
+               or lower(v.fullName) = lower(:fullName)
+            order by v.fullName
+            """)
+    List<Visitor> possibleDuplicates(String idNumber, String mobile, String fullName, Pageable pageable);
 }

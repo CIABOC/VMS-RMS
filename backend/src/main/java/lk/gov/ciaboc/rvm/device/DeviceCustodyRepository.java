@@ -1,11 +1,11 @@
 package lk.gov.ciaboc.rvm.device;
 
-import org.springframework.data.mongodb.repository.MongoRepository;
+import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.time.Instant;
 import java.util.List;
 
-public interface DeviceCustodyRepository extends MongoRepository<DeviceCustody, Long> {
+public interface DeviceCustodyRepository extends JpaRepository<DeviceCustody, Long> {
     List<DeviceCustody> findByVisitIdOrderByReceivedAtAsc(Long visitId);
 
     long countByVisitIdAndStatus(Long visitId, String status);

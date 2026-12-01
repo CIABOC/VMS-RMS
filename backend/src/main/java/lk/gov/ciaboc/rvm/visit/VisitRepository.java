@@ -1,13 +1,13 @@
 package lk.gov.ciaboc.rvm.visit;
 
-import org.springframework.data.mongodb.repository.MongoRepository;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
 
-public interface VisitRepository extends MongoRepository<Visit, Long> {
+public interface VisitRepository extends JpaRepository<Visit, Long> {
 
     List<Visit> findByVisitDateOrderByIdAsc(LocalDate date);
 
@@ -20,9 +20,6 @@ public interface VisitRepository extends MongoRepository<Visit, Long> {
     /** Visitors still inside from earlier days (forgot to check out) are included in "in premises". */
     List<Visit> findByStatusOrderByEntryApprovedAtAsc(VisitStatus status);
 
-    Optional<Visit> findFirstByVisitDateAndTokenNoNotNullOrderByTokenNoDesc(LocalDate date);
-
-    default int maxToken(LocalDate date) {
-        return findFirstByVisitDateAndTokenNoNotNullOrderByTokenNoDesc(date).map(Visit::getTokenNo).orElse(0);
-    }
+    @Query("select coalesce(max(v.tokenNo), 0) from Visit v where v.visitDate = :date")
+    int maxToken(LocalDate date);
 }

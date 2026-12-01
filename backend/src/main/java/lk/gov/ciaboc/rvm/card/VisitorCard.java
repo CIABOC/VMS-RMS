@@ -1,23 +1,24 @@
 package lk.gov.ciaboc.rvm.card;
 
-import org.springframework.data.annotation.Id;
-import org.springframework.data.mongodb.core.mapping.Document;
+import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 
 import java.time.Instant;
 
 /** One issue of a temporary visitor NFC card for a visit. */
-@Document("visitor_card")
+@Entity
+@Table(name = "visitor_card")
 @Getter
 @Setter
-public class VisitorCard implements lk.gov.ciaboc.rvm.mongo.Sequenced {
+public class VisitorCard {
     public static final String ISSUED = "ISSUED";
     public static final String RETURNED = "RETURNED";
     public static final String REPLACED = "REPLACED";
     public static final String LOST = "LOST";
 
     @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     private Long visitId;
     private String cardUid;
