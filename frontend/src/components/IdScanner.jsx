@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Dialog, Field } from './ui.jsx';
 import { fmtDate } from '../utils/format.js';
-import { parseIdText } from '../utils/idParse.js';
+import { parseIdText, splitNameAddress } from '../utils/idParse.js';
 
 const SCAN_EVERY_MS = 250;
 const NATIVE_FORMATS = ['pdf417', 'qr_code', 'code_128', 'code_39', 'data_matrix', 'aztec'];
@@ -25,6 +25,8 @@ function ScannerPanel({ onClose, onResult, photoRequired, confirmLabel }) {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const streamRef = useRef(null);
+  const [scanMode, setScanMode] = useState('handheld');
+  const [scannerText, setScannerText] = useState('');
   const [cameras, setCameras] = useState([]);
   const [deviceId, setDeviceId] = useState('');       // camera shown in the picker
   const [requestedId, setRequestedId] = useState(''); // camera the receptionist chose ('' = default)
@@ -39,6 +41,8 @@ function ScannerPanel({ onClose, onResult, photoRequired, confirmLabel }) {
     let cancelled = false;
     setReady(false);
     setCamError('');
+
+    if (scanMode !== 'camera') return undefined;
 
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
       setCamError('The camera can only be used when the system is opened over HTTPS (or on localhost). Ask the administrator to enable HTTPS.');
@@ -81,7 +85,7 @@ function ScannerPanel({ onClose, onResult, photoRequired, confirmLabel }) {
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     };
-  }, [requestedId]);
+  }, [requestedId, scanMode]);
 
   useEffect(() => () => photo && URL.revokeObjectURL(photo.url), [photo]);
 
@@ -92,7 +96,7 @@ function ScannerPanel({ onClose, onResult, photoRequired, confirmLabel }) {
   }, []);
 
   useEffect(() => {
-    if (!ready || !scanning) return undefined;
+    if (scanMode !== 'camera' || !ready || !scanning) return undefined;
     let busy = false;
     let native = null;
     let zxing = null;
@@ -145,7 +149,7 @@ function ScannerPanel({ onClose, onResult, photoRequired, confirmLabel }) {
     }, SCAN_EVERY_MS);
 
     return () => clearInterval(timer);
-  }, [ready, scanning, handleDecoded]);
+  }, [ready, scanning, scanMode, handleDecoded]);
 
   // ---- photo capture
   const capture = () => {
@@ -162,8 +166,37 @@ function ScannerPanel({ onClose, onResult, photoRequired, confirmLabel }) {
     }, 'image/jpeg', 0.9);
   };
 
-  const rescan = () => { setDetails(null); setScanning(true); };
-  const canConfirm = photoRequired ? !!photo : !!(details || photo);
+  const rescan = () => { setDetails(null); setScannerText(''); setScanning(true); };
+  // Keyboard-mode scanners type field separators as Enter (CR/LF), Tab or Ctrl+] (GS). Keep them as
+  // line breaks instead of submitting early; the scan is read once the scanner stops typing (below).
+  const handleDeviceKeyDown = (event) => {
+    if (event.key === 'Tab' || event.key === 'Unidentified' || (event.ctrlKey && (event.key === ']' || event.code === 'BracketRight'))) {
+      event.preventDefault();
+      setScannerText((t) => `${t}\n`);
+    }
+  };
+
+  useEffect(() => {
+    if (scanMode !== 'handheld' || !scannerText.trim() || details) return undefined;
+    const timer = setTimeout(() => {
+      handleDecoded(scannerText);
+      setScannerText('');
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [details, handleDecoded, scanMode, scannerText]);
+
+  // The scanner ran the name into the address; the receptionist marks where the name ends.
+  const splitRef = useRef(null);
+  const applySplit = () => {
+    const input = splitRef.current;
+    const { run, rest } = details.nameSplit;
+    const at = input?.selectionStart ?? run.length;
+    if (at <= 0 || at >= run.length) { input?.focus(); return; }
+    const { name, address } = splitNameAddress(run, rest, at);
+    setDetails((d) => ({ ...d, suggestedName: name, address, nameSplit: null }));
+  };
+
+  const canConfirm = (photoRequired ? !!photo : !!(details || photo)) && !details?.nameSplit;
 
   const confirm = () => onResult({
     idType: details?.idType || '',
@@ -179,7 +212,27 @@ function ScannerPanel({ onClose, onResult, photoRequired, confirmLabel }) {
 
   return (
     <div className="scanner">
-      {camError ? (
+      <div className="row" style={{ marginBottom: 10 }}>
+        <button type="button" className={`btn${scanMode === 'camera' ? ' primary' : ''}`} onClick={() => setScanMode('camera')}>Camera</button>
+        <button type="button" className={`btn${scanMode === 'handheld' ? ' primary' : ''}`} onClick={() => setScanMode('handheld')}>Handheld scanner</button>
+      </div>
+      {scanMode === 'handheld' ? (
+        <div>
+          <Field label="Scan barcode with handheld scanner" hint="Point the scanner at the barcode on the back of the ID card and scan it. For a document without a barcode, select Camera to capture a photo and enter the details manually.">
+            <textarea
+              autoFocus
+              rows={2}
+              value={scannerText}
+              onChange={(event) => setScannerText(event.target.value)}
+              onKeyDown={handleDeviceKeyDown}
+              placeholder="Click here, then scan the ID"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </Field>
+          {details && <button type="button" className="btn" onClick={rescan}>Scan barcode again</button>}
+        </div>
+      ) : camError ? (
         <div className="alert serious" role="alert">{camError}</div>
       ) : (
         <>
@@ -215,7 +268,27 @@ function ScannerPanel({ onClose, onResult, photoRequired, confirmLabel }) {
         </div>
       )}
 
-      {!photoRequired && details && (
+      {details?.nameSplit && (
+        <div className="alert info" style={{ marginTop: 12 }}>
+          <p style={{ margin: '0 0 8px' }}>
+            The scanner joined the name and the start of the address. Click right after the <b>last letter of the name</b> (check the card), then press <b>Name ends here</b>.
+          </p>
+          <div className="row" style={{ alignItems: 'center' }}>
+            <input
+              ref={splitRef}
+              readOnly
+              value={details.nameSplit.run}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); applySplit(); } }}
+              aria-label="Name and start of address"
+              style={{ flex: 1, minWidth: 0, fontFamily: 'monospace' }}
+            />
+            <button type="button" className="btn primary" onClick={applySplit}>Name ends here</button>
+          </div>
+          {details.nameSplit.rest && <p className="small muted" style={{ margin: '6px 0 0' }}>Rest of the address: {details.nameSplit.rest}</p>}
+        </div>
+      )}
+
+      {!photoRequired && details && !details.nameSplit && (
         <dl className="scan-summary" aria-label="Details read from the ID">
           <div><dt>Name</dt><dd>{details.suggestedName || '—'}</dd></div>
           <div><dt>ID number</dt><dd>{details.idNumber || '—'}</dd></div>

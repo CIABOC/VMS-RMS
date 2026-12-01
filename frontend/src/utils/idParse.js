@@ -124,6 +124,79 @@ function labelled(list) {
   return out;
 }
 
+// Separators a scanner may (or may not) keep between NIC barcode fields.
+const SEP = '[\\r\\n\\t|;^~\\u0000-\\u001f]*';
+const SL_NIC_BARCODE = new RegExp(
+  `(\\d{12}|\\d{9}[VX])${SEP}((?:19|20)\\d{2}[/-]\\d{2}[/-]\\d{2})${SEP}(Male|Female)${SEP}(\\d{4}[/-]\\d{2}[/-]\\d{2})${SEP}([\\s\\S]*)$`,
+  'i',
+);
+
+/**
+ * Parses the PDF417 barcode on the back of a Sri Lankan NIC. Field order:
+ *   [prefix] NIC · date of birth · Male/Female · issue date · card serial · NAME · ADDRESS · place of birth · 32-hex hash · '#'
+ * Handheld scanners in keyboard mode often drop the separators, so this also handles the fields run together, e.g.
+ *   002002117023032002/04/26Male2018/07/3000W3X-847HALVITI KANKANAMGE ...100A, ANNASIGALAHENA, NAGODA,GALLE.MAHAMODARAA0983...C1#
+ * Returns null when the text is not in this layout.
+ */
+export function parseSriLankaNicBarcode(raw) {
+  const m = String(raw || '').trim().match(SL_NIC_BARCODE);
+  if (!m) return null;
+  const nic = parseNic(m[1]);
+  if (!nic) return null;
+
+  // Drop the trailing '#' terminator and the 32-character hex hash.
+  const rest = m[5].replace(/#\s*$/, '').replace(new RegExp(`${SEP}[0-9A-F]{32}\\s*$`, 'i'), '');
+  let serial = ''; let name = ''; let address = ''; let birthPlace = '';
+  // Set when the name and the first words of the address were read as one run (see below).
+  let nameAddressRun = '';
+
+  const parts = rest.split(FIELD_SEP).map((p) => p.trim().replace(/\s+/g, ' ')).filter(Boolean);
+  if (parts.length >= 3) {
+    // Separators survived: serial, name, address (one or more lines), place of birth.
+    [serial, name] = parts;
+    if (parts.length >= 4) { address = parts.slice(2, -1).join(', '); birthPlace = parts[parts.length - 1]; } else address = parts[2];
+  } else {
+    // Run together: the name is the first run of two or more words, ending where the house number (or a comma) starts.
+    const s = rest.replace(/\s+/g, ' ');
+    const nm = s.match(/^(.*?)([A-Z][A-Z.'-]*(?: +[A-Z][A-Z.'-]*)+)(?=\d|,|$)(.*)$/i);
+    if (nm) {
+      serial = nm[1].trim();
+      name = nm[2].trim();
+      const tail = nm[3].trim();
+      // The place of birth follows the full stop that ends the address.
+      const bp = tail.match(/^([\s\S]*\.)\s*([A-Z][A-Z .'-]*[A-Z])$/i);
+      if (bp) { address = bp[1]; birthPlace = bp[2]; } else address = tail;
+      // An address that starts with a house number ends the name cleanly ("RENUKA100A, ..."). One that
+      // starts with words gets glued to the name ("NIMSARAMARAGAHA KORATUWA, ...") and the barcode holds
+      // nothing that tells where the name stops, so the receptionist has to pick the split point.
+      if (/^,/.test(tail)) nameAddressRun = name;
+    } else address = s;
+  }
+  address = address.replace(/\s*,\s*/g, ', ').replace(/^[,\s]+/, '').replace(/[.,\s]+$/, '');
+
+  return {
+    nic,
+    birthDate: parseDate(m[2]) || nic.birthDate,
+    gender: /^f/i.test(m[3]) ? 'Female' : 'Male',
+    issueDate: parseDate(m[4]) || '',
+    serial,
+    name,
+    address,
+    birthPlace,
+    nameAddressRun,
+  };
+}
+
+/**
+ * Splits a name+address run at a character position chosen by the receptionist.
+ * Returns { name, address } with the text after the split put in front of the rest of the address.
+ */
+export function splitNameAddress(run, restAddress, at) {
+  const name = titleCase(run.slice(0, at).trim().replace(/\s+/g, ' '));
+  const first = titleCase(run.slice(at).trim().replace(/\s+/g, ' '));
+  return { name, address: [first, restAddress].filter(Boolean).join(', ') };
+}
+
 /**
  * Pulls what we can out of decoded barcode text.
  * Returns { raw, idType, idNumber, nic, suggestedName, birthDate, address, tokens }.
@@ -137,6 +210,25 @@ function labelled(list) {
  *   printed dates are usually issue/expiry dates. Without a NIC, the earliest printed date is used.
  */
 export function parseIdText(raw) {
+  const sl = parseSriLankaNicBarcode(raw);
+  if (sl) {
+    return {
+      raw,
+      idType: 'NIC',
+      idNumber: sl.nic.number,
+      nic: sl.nic,
+      gender: sl.gender,
+      suggestedName: sl.name ? titleCase(sl.name) : '',
+      birthDate: sl.birthDate,
+      address: sl.address ? titleCase(sl.address) : '',
+      tokens: [...new Set([sl.name, sl.address, sl.birthPlace, sl.nic.number].filter(Boolean))],
+      // Present when the name ran into the address and needs splitting by hand.
+      nameSplit: sl.nameAddressRun
+        ? { run: titleCase(sl.nameAddressRun), rest: sl.address ? titleCase(sl.address) : '' }
+        : null,
+    };
+  }
+
   const nic = findNic(raw);
   const isNic = (p) => nic && p.replace(/\s+/g, '').toUpperCase().includes(nic.number);
   const all = fields(raw);
@@ -177,5 +269,7 @@ export function parseIdText(raw) {
 }
 
 export function titleCase(s) {
-  return s.toLowerCase().replace(/(^|[\s.'/,-])(\p{L})/gu, (_, sep, ch) => sep + ch.toUpperCase());
+  return s.toLowerCase()
+    .replace(/(^|[\s.'/,-])(\p{L})/gu, (_, sep, ch) => sep + ch.toUpperCase())
+    .replace(/(\d)(\p{L})(?!\p{L})/gu, (_, d, ch) => d + ch.toUpperCase()); // house numbers like 100A
 }

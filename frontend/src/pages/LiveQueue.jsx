@@ -2,15 +2,18 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { useApi } from '../hooks/useApi.js';
 import { ErrorBanner, Loading, PageHeader } from '../components/ui.jsx';
+import Icon from '../components/Icons.jsx';
 import { VISIT_STATUS, fmtMinutes, fmtTime, minutesSince } from '../utils/format.js';
 
 const LANES = [
-  { title: 'Registration in progress', statuses: ['PENDING_VERIFICATION', 'PENDING_SIGNATURE'] },
-  { title: 'Waiting for host', statuses: ['WAITING', 'DELAYED'] },
-  { title: 'Accepted - approve entry', statuses: ['ACCEPTED'] },
-  { title: 'In premises', statuses: ['IN_PREMISES'] },
-  { title: 'Declined - see out', statuses: ['DECLINED'] },
+  { title: 'Registration in progress', hint: 'ID check and signature', statuses: ['PENDING_VERIFICATION', 'PENDING_SIGNATURE'], tone: 't-warning', icon: 'pen' },
+  { title: 'Waiting for host', hint: 'Host has been notified', statuses: ['WAITING', 'DELAYED'], tone: 't-info', icon: 'clock' },
+  { title: 'Accepted - approve entry', hint: 'Ready to issue a badge', statuses: ['ACCEPTED'], tone: 't-good', icon: 'check' },
+  { title: 'In premises', hint: 'Inside the building', statuses: ['IN_PREMISES'], tone: 't-navy', icon: 'building' },
+  { title: 'Declined - see out', hint: 'Escort out of reception', statuses: ['DECLINED'], tone: 't-serious', icon: 'x' },
 ];
+
+const TONE_OF = { good: 't-good', info: 't-info', warning: 't-warning', serious: 't-serious', '': 't-muted' };
 
 const nextLink = (v) => {
   if (v.status === 'PENDING_VERIFICATION') return `/visits/${v.id}/verify`;
@@ -26,46 +29,73 @@ export default function LiveQueue() {
   const { data, error, loading } = useApi('/visits', { refreshSeconds });
 
   const lanes = step ? LANES.filter((l) => l.statuses.includes(step)) : LANES;
+  const onBoard = (data || []).filter((v) => LANES.some((l) => l.statuses.includes(v.status)));
 
   return (
-    <>
+    <div className="rx">
       <PageHeader no="06" title="Live queue board" actions={<>
-        <a className="btn" href="/display/queue" target="_blank" rel="noopener">Open public token display</a>
-        <Link className="btn primary" to="/visits/new">Register visitor</Link>
+        <a className="btn" href="/display/queue" target="_blank" rel="noopener"><Icon name="display" size={16} />Open public token display</a>
+        <Link className="btn primary" to="/visits/new"><Icon name="plus" size={16} />Register visitor</Link>
       </>}>
-        Today's visits by status. Select a card to continue that visit. Refreshes every {refreshSeconds} seconds.
+        Today's visits by status. Select a card to continue that visit. <span className="live">Live</span> refreshes every {refreshSeconds} seconds.
       </PageHeader>
       {step && <div className="alert info" style={{ marginBottom: 12 }}>Showing visits at step: {VISIT_STATUS[step]?.label}. <Link to="/queue">Show all</Link></div>}
       <ErrorBanner error={error} />
       {loading && !data ? <Loading /> : (
-        <div className="board">
-          {lanes.map((lane) => {
-            const items = (data || []).filter((v) => lane.statuses.includes(v.status));
-            return (
-              <section key={lane.title} className="lane" aria-label={lane.title}>
-                <h3>{lane.title} <span className="badge">{items.length}</span></h3>
-                {items.length === 0 && <p className="small muted">None</p>}
-                {items.map((v) => (
-                  <Link key={v.id} to={nextLink(v)} className="qcard">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                      <span className="token" style={{ fontSize: 20 }}>{v.tokenNo ?? '—'}</span>
-                      <span className={`badge ${VISIT_STATUS[v.status].tone}`}>{VISIT_STATUS[v.status].label}</span>
-                    </div>
-                    <div style={{ fontWeight: 600, marginTop: 4 }}>{v.visitorName}</div>
-                    <div className="small muted">to {v.hostName} · {v.categoryName}</div>
-                    <div className="small muted">
-                      {v.status === 'DELAYED' && v.delayUntil ? `Delayed until ${fmtTime(v.delayUntil)}` :
-                        v.signedAt && ['WAITING', 'DELAYED'].includes(v.status) ? `Waiting ${fmtMinutes(minutesSince(v.signedAt))}` :
-                        v.entryApprovedAt ? `Entered ${fmtTime(v.entryApprovedAt)} · badge ${v.badgeNo}` :
-                        `Registered ${fmtTime(v.createdAt)}`}
-                    </div>
-                  </Link>
-                ))}
-              </section>
-            );
-          })}
-        </div>
+        <>
+          <div className="q-summary" aria-label="Queue summary">
+            <span className="q-chip total"><Icon name="users" size={16} /><b>{onBoard.length}</b> on the board</span>
+            {LANES.map((l) => (
+              <span key={l.title} className={`q-chip ${l.tone}`}>
+                <span className="dot" /> {l.title.split(' - ')[0]} <b>{onBoard.filter((v) => l.statuses.includes(v.status)).length}</b>
+              </span>
+            ))}
+          </div>
+          <div className="board">
+            {lanes.map((lane) => {
+              const items = (data || []).filter((v) => lane.statuses.includes(v.status));
+              return (
+                <section key={lane.title} className={`lane ${lane.tone}`} aria-label={lane.title}>
+                  <div className="lane-head">
+                    <span className="h-ico"><Icon name={lane.icon} size={16} /></span>
+                    <h3>{lane.title}<small>{lane.hint}</small></h3>
+                    <span className="badge count">{items.length}</span>
+                  </div>
+                  <div className="lane-body">
+                    {items.length === 0 && (
+                      <div className="empty-state">
+                        <span className="e-ico"><Icon name="inbox" size={22} /></span>
+                        <b>None</b>
+                        <span>No visits at this step right now.</span>
+                      </div>
+                    )}
+                    {items.map((v) => {
+                      const s = VISIT_STATUS[v.status];
+                      return (
+                        <Link key={v.id} to={nextLink(v)} className={`qcard ${TONE_OF[s.tone] || 't-muted'}`}>
+                          <div className="q-top">
+                            <span className="token">{v.tokenNo ?? '—'}</span>
+                            <span className={`badge ${s.tone}`}>{s.label}</span>
+                          </div>
+                          <div className="q-name">{v.visitorName}</div>
+                          <div className="small muted">to {v.hostName} · {v.categoryName}</div>
+                          <div className="q-meta">
+                            <Icon name="clock" size={13} />
+                            {v.status === 'DELAYED' && v.delayUntil ? `Delayed until ${fmtTime(v.delayUntil)}` :
+                              v.signedAt && ['WAITING', 'DELAYED'].includes(v.status) ? `Waiting ${fmtMinutes(minutesSince(v.signedAt))}` :
+                              v.entryApprovedAt ? `Entered ${fmtTime(v.entryApprovedAt)} · badge ${v.badgeNo}` :
+                              `Registered ${fmtTime(v.createdAt)}`}
+                          </div>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        </>
       )}
-    </>
+    </div>
   );
 }

@@ -4,6 +4,7 @@ import { api, qs } from '../api/client.js';
 import { useAction, useApi } from '../hooks/useApi.js';
 import { Empty, ErrorBanner, Field, PageHeader } from '../components/ui.jsx';
 import IdScanner from '../components/IdScanner.jsx';
+import Icon from '../components/Icons.jsx';
 import { parseNic } from '../utils/idParse.js';
 import { ID_TYPES, fmtDate, fmtTime, isoDate } from '../utils/format.js';
 
@@ -13,16 +14,62 @@ const EMPTY_VISITOR = { fullName: '', idType: 'NIC', idNumber: '', mobile: '', e
 export default function RegisterVisitor() {
   const navigate = useNavigate();
   const [visitor, setVisitor] = useState(null);
+  const current = visitor ? 2 : 1;
 
   return (
-    <>
+    <div className="rx">
       <PageHeader no="03" title="Register visitor">
         Search for an existing profile first to avoid duplicates. Then choose the category and host.
       </PageHeader>
-      {!visitor
-        ? <FindOrCreate onSelected={setVisitor} />
-        : <VisitForm visitor={visitor} onBack={() => setVisitor(null)} onCreated={(v) => navigate(`/visits/${v.id}/verify`)} />}
-    </>
+      <ol className="steps" aria-label="Registration steps">
+        {STEPS.map((s, i) => {
+          const n = i + 1;
+          const state = n < current ? 'done' : n === current ? 'current' : '';
+          return (
+            <li key={s.title} className={state} aria-current={state === 'current' ? 'step' : undefined}>
+              <span className="s-no">{state === 'done' ? <Icon name="check" size={18} strokeWidth={2.2} /> : n}</span>
+              <span style={{ minWidth: 0 }}><b>{s.title}</b><small>{s.hint}</small></span>
+            </li>
+          );
+        })}
+      </ol>
+      <div className="reg-layout">
+        <div className="reg-main">
+          {!visitor
+            ? <FindOrCreate onSelected={setVisitor} />
+            : <VisitForm visitor={visitor} onBack={() => setVisitor(null)} onCreated={(v) => navigate(`/visits/${v.id}/verify`)} />}
+        </div>
+        <RegisterGuide />
+      </div>
+    </div>
+  );
+}
+
+const STEPS = [
+  { title: 'Find the visitor', hint: 'Search or scan the ID' },
+  { title: 'Visit details', hint: 'Category, host, purpose' },
+  { title: 'Verify identity', hint: 'Check the document' },
+  { title: 'Signature', hint: 'Visitor acknowledgement' },
+];
+
+const initials = (name = '') => name.trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join('') || '?';
+
+function RegisterGuide() {
+  return (
+    <aside className="guide" aria-label="How registration works">
+      <h3>How it works</h3>
+      <span className="gold-rule" />
+      <ol>
+        <li><span className="g-ico"><Icon name="search" size={17} /></span><span><b>Search first</b>Type a name, NIC, passport number or mobile to reuse an existing profile.</span></li>
+        <li><span className="g-ico"><Icon name="camera" size={17} /></span><span><b>Scan the ID</b>The camera reads the document and fills the visitor form for you.</span></li>
+        <li><span className="g-ico"><Icon name="users" size={17} /></span><span><b>Choose category &amp; host</b>Link today's appointment when the category requires one.</span></li>
+        <li><span className="g-ico"><Icon name="shield" size={17} /></span><span><b>Verify &amp; sign</b>Confirm the identity, then capture the visitor's signature.</span></li>
+      </ol>
+      <div className="tip">
+        <Icon name="info" size={16} />
+        <span>Possible duplicates are flagged automatically. Use the existing profile when it is the same person.</span>
+      </div>
+    </aside>
   );
 }
 
@@ -67,30 +114,54 @@ function FindOrCreate({ onSelected }) {
   }
 
   return (
-    <section className="card" aria-labelledby="find-h">
-      <h2 id="find-h">1. Find the visitor</h2>
-      <div className="row">
+    <section className="card t-gold" aria-labelledby="find-h">
+      <h2 id="find-h"><span className="h-title"><span className="h-ico"><Icon name="search" size={17} /></span>1. Find the visitor</span></h2>
+      <div className="find-row">
         <Field label="Name, identity number or mobile">
-          <input value={q} onChange={(e) => setQ(e.target.value)} autoFocus placeholder="At least 2 characters" />
+          <div className="search-box">
+            <Icon name="search" size={18} />
+            <input value={q} onChange={(e) => setQ(e.target.value)} autoFocus placeholder="At least 2 characters" />
+          </div>
         </Field>
         <button className="btn primary" onClick={() => setScannerOpen(true)} disabled={scanBusy}>
-          {scanBusy ? 'Looking up…' : 'Scan ID with camera'}
+          <Icon name="camera" size={17} />{scanBusy ? 'Looking up…' : 'Scan ID with camera'}
         </button>
-        <button className="btn" onClick={() => setCreating(true)}>New visitor</button>
+        <button className="btn" onClick={() => setCreating(true)}><Icon name="plus" size={16} />New visitor</button>
       </div>
       <div style={{ marginTop: 10 }}><ErrorBanner error={scanError} /></div>
       <IdScanner open={scannerOpen} onClose={() => setScannerOpen(false)} onResult={onScanned} confirmLabel="Continue" />
       <div style={{ marginTop: 14 }}>
-        {term.length < 2 ? null : loading ? <Empty>Searching…</Empty> : !results?.length ? (
-          <Empty>No matching visitor. <button className="btn small" onClick={() => setCreating(true)}>Create a new profile</button></Empty>
+        {term.length < 2 ? (
+          <div className="search-hint">
+            <div className="empty-state t-gold">
+              <span className="e-ico"><Icon name="idcard" size={26} /></span>
+              <b>Start by finding the visitor</b>
+              <span>Type at least 2 characters to search existing profiles, or scan their ID card with the camera.</span>
+              <div className="chips">
+                <span><Icon name="users" size={13} />Full name</span>
+                <span><Icon name="idcard" size={13} />NIC / passport</span>
+                <span><Icon name="phone" size={13} />Mobile number</span>
+              </div>
+            </div>
+          </div>
+        ) : loading ? <Empty>Searching…</Empty> : !results?.length ? (
+          <div className="search-hint">
+            <div className="empty-state t-info">
+              <span className="e-ico"><Icon name="search" size={24} /></span>
+              <b>No matching visitor</b>
+              <span>Nobody matches “{term}”. Create a new profile for this visitor.</span>
+              <button className="btn small primary" onClick={() => setCreating(true)} style={{ marginTop: 4 }}><Icon name="plus" size={14} />Create a new profile</button>
+            </div>
+          </div>
         ) : (
           <div className="table-wrap">
+            <div className="results-head"><span>{results.length} matching profile{results.length === 1 ? '' : 's'}</span></div>
             <table>
               <thead><tr><th>Name</th><th>Identity</th><th>Mobile</th><th>Organisation</th><th /></tr></thead>
               <tbody>
                 {results.map((v) => (
                   <tr key={v.id}>
-                    <td>{v.fullName}</td>
+                    <td><span className="who-cell"><span className="avatar">{initials(v.fullName)}</span>{v.fullName}</span></td>
                     <td>{ID_TYPES[v.idType]} {v.idNumber}</td>
                     <td>{v.mobile || '—'}</td>
                     <td>{v.organization || '—'}</td>
@@ -169,10 +240,10 @@ function NewVisitor({ initialName, scan, onCancel, onSelected }) {
   return (
     <>
     <IdScanner open={scannerOpen} onClose={() => setScannerOpen(false)} onResult={onScanned} confirmLabel="Continue to form" />
-    <form className="card" onSubmit={save} aria-labelledby="new-h" autoComplete="off">
+    <form className="card t-gold" onSubmit={save} aria-labelledby="new-h" autoComplete="off">
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-        <h2 id="new-h">1. Visitor details</h2>
-        <button type="button" className="btn small" onClick={() => setScannerOpen(true)}>{scanned ? 'Scan again' : 'Scan ID with camera'}</button>
+        <h2 id="new-h" style={{ marginBottom: 0 }}><span className="h-title"><span className="h-ico"><Icon name="idcard" size={17} /></span>1. Visitor details</span></h2>
+        <button type="button" className="btn small" onClick={() => setScannerOpen(true)}><Icon name="camera" size={14} />{scanned ? 'Scan again' : 'Scan ID with camera'}</button>
       </div>
       {scanned && (
         <div className="alert info" style={{ marginTop: 8 }}>
@@ -277,13 +348,19 @@ function VisitForm({ visitor, onBack, onCreated }) {
   const scheduled = (appts || []).filter((a) => a.status === 'SCHEDULED');
 
   return (
-    <form className="card" onSubmit={submit} aria-labelledby="visit-h">
-      <h2 id="visit-h">2. Visit details</h2>
-      <p style={{ marginBottom: 12 }}>
-        <b>{visitor.fullName}</b> <span className="muted">· {ID_TYPES[visitor.idType]} {visitor.idNumber}
-        {visitor.dateOfBirth ? ` · born ${fmtDate(visitor.dateOfBirth)}` : ''}
-        {visitor.idScanAt ? ` · ID scanned ${fmtDate(visitor.idScanAt)}` : ' · no stored ID scan'}</span>
-      </p>
+    <form className="card t-gold" onSubmit={submit} aria-labelledby="visit-h">
+      <h2 id="visit-h"><span className="h-title"><span className="h-ico"><Icon name="calendar" size={17} /></span>2. Visit details</span></h2>
+      <div className="visitor-strip">
+        <span className="avatar">{initials(visitor.fullName)}</span>
+        <span style={{ minWidth: 0 }}>
+          <b>{visitor.fullName}</b>
+          <span className="small muted" style={{ display: 'block' }}>{ID_TYPES[visitor.idType]} {visitor.idNumber}
+          {visitor.dateOfBirth ? ` · born ${fmtDate(visitor.dateOfBirth)}` : ''}</span>
+        </span>
+        <span className={`badge ${visitor.idScanAt ? 'good' : 'warning'}`} style={{ marginLeft: 'auto' }}>
+          {visitor.idScanAt ? `ID scanned ${fmtDate(visitor.idScanAt)}` : 'No stored ID scan'}
+        </span>
+      </div>
       <ErrorBanner error={error} />
       {categories && categories.length === 0 && (
         <div className="alert warning">No visitor categories exist yet. A System Administrator must add them on screen 14.</div>
