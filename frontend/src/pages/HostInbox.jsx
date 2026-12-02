@@ -4,17 +4,20 @@ import { useApi } from '../hooks/useApi.js';
 import HostResponseForm from '../components/HostResponseForm.jsx';
 import { Empty, ErrorBanner, Loading, PageHeader, StatusBadge } from '../components/ui.jsx';
 import { fmtMinutes, fmtTime, minutesSince } from '../utils/format.js';
+import { byNo, isComingSoon } from '../config/screens.js';
 
 /** Screen 08 - host officer view (built mobile-first). */
 export default function HostInbox() {
-  const { refreshSeconds } = useAuth();
+  const { refreshSeconds, roles } = useAuth();
   const { data, error, loading, reload } = useApi('/host/visits', { refreshSeconds });
   const pending = (data || []).filter((v) => ['WAITING', 'DELAYED'].includes(v.status));
   const others = (data || []).filter((v) => !['WAITING', 'DELAYED'].includes(v.status));
 
   return (
     <div className="mobile">
-      <PageHeader no="08" title="My visitors" actions={<Link className="btn" to="/appointments">My appointments</Link>}>
+      <PageHeader no="08" title="My visitors" actions={isComingSoon(byNo('09'), roles)
+        ? <button className="btn" disabled title="Coming soon">My appointments · coming soon</button>
+        : <Link className="btn" to="/appointments">My appointments</Link>}>
         Visitors waiting for you today. Refreshes every {refreshSeconds} seconds.
       </PageHeader>
       <ErrorBanner error={error} />
