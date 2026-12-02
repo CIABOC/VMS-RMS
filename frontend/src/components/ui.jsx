@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import { VISIT_STATUS } from '../utils/format.js';
 
 export function PageHeader({ no, title, children, actions }) {
@@ -12,6 +13,22 @@ export function PageHeader({ no, title, children, actions }) {
       </div>
       {actions && <div className="actions">{actions}</div>}
     </header>
+  );
+}
+
+/** Shown in place of a screen that is paused for now (see `comingSoon` in config/screens.js). */
+export function ComingSoon({ screen }) {
+  return (
+    <>
+      <PageHeader no={screen.no} title={screen.title} />
+      <div className="card coming-soon" role="status">
+        <span className="badge info">Coming soon</span>
+        <h2>{screen.title} is not available yet</h2>
+        <p className="muted">This part of the system is being prepared and will be switched on soon.
+          For now, use visitor registration and the live queue.</p>
+        <p style={{ marginTop: 12 }}><Link to="/">Go to the home page</Link></p>
+      </div>
+    </>
   );
 }
 
