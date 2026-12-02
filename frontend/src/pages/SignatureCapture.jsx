@@ -7,6 +7,7 @@ import VisitorCardPanel from '../components/VisitorCardPanel.jsx';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { ErrorBanner, Loading, PageHeader } from '../components/ui.jsx';
 import { LANGUAGES } from '../utils/format.js';
+import { isPlaceholderHost } from '../config/placeholderHost.js';
 
 /** Screen 05 - per-visit acknowledgement and signature in English, Sinhala or Tamil. */
 export default function SignatureCapture() {
@@ -33,10 +34,17 @@ export default function SignatureCapture() {
         <section className="card" style={{ textAlign: 'center', padding: 40 }}>
           <p className="muted">Signed. Queue token</p>
           <div className="token-xl" aria-live="polite">{token}</div>
-          <p style={{ marginTop: 10 }}>{visit.visitor.fullName} is waiting for <b>{visit.summary.hostName}</b>, who has been notified.</p>
+          {isPlaceholderHost(visit.summary.hostName) ? (
+            status === 'ACCEPTED'
+              ? <p style={{ marginTop: 10 }}>{visit.visitor.fullName}'s visit is <b>accepted</b>. Next: open the visit and approve entry to issue the badge.</p>
+              : <p style={{ marginTop: 10 }}>The visit could not be accepted automatically. Open the visit and use <b>Record host response → Accept</b>.</p>
+          ) : (
+            <p style={{ marginTop: 10 }}>{visit.visitor.fullName} is waiting for <b>{visit.summary.hostName}</b>, who has been notified.</p>
+          )}
+          <ErrorBanner error={error} />
           <div className="actions" style={{ justifyContent: 'center', marginTop: 20 }}>
-            <Link className="btn" to={`/visits/${id}`}>Visit detail</Link>
-            <Link className="btn primary" to="/queue">Live queue</Link>
+            <Link className={`btn${isPlaceholderHost(visit.summary.hostName) ? ' primary' : ''}`} to={`/visits/${id}`}>{isPlaceholderHost(visit.summary.hostName) && status === 'ACCEPTED' ? 'Approve entry' : 'Visit detail'}</Link>
+            <Link className={`btn${isPlaceholderHost(visit.summary.hostName) ? '' : ' primary'}`} to="/queue">Live queue</Link>
             <Link className="btn" to="/visits/new">Register next visitor</Link>
           </div>
         </section>
@@ -59,7 +67,14 @@ export default function SignatureCapture() {
   const text = ack ? { en: ack.textEn, si: ack.textSi, ta: ack.textTa }[lang] : '';
 
   const submit = () => run(async () => {
-    setResult(await api.post(`/visits/${id}/sign`, { language: lang, signaturePng: pad.current.toDataURL() }));
+    const signed = await api.post(`/visits/${id}/sign`, { language: lang, signaturePng: pad.current.toDataURL() });
+    setResult(signed);
+    // No host was chosen at registration: accept on the (placeholder) host's behalf right away.
+    if (isPlaceholderHost(signed.hostName) && signed.status === 'WAITING') {
+      setResult(await api.post(`/visits/${id}/host-response`, {
+        action: 'ACCEPT', note: 'No host officer selected at registration',
+      }));
+    }
   });
 
   return (

@@ -6,6 +6,7 @@ import { Badge, Dialog, Empty, ErrorBanner, Field, Loading, PageHeader, StatusBa
 import HostResponseForm from '../components/HostResponseForm.jsx';
 import VisitorCardPanel from '../components/VisitorCardPanel.jsx';
 import { ID_TYPES, LANGUAGES, fmtDateTime, fmtTime } from '../utils/format.js';
+import { hostLabel, isPlaceholderHost } from '../config/placeholderHost.js';
 
 /** Screen 07 - visit detail: entry approval, declared items, devices and the audited history. */
 export default function VisitDetail() {
@@ -52,7 +53,7 @@ export default function VisitDetail() {
         {['IN_PREMISES', 'DECLINED'].includes(s.status) && <button className="btn primary" onClick={() => setDialog('checkout')}>Check out</button>}
         {cancellable && <button className="btn danger" onClick={() => setDialog('cancel')}>Cancel visit</button>}
       </>}>
-        <StatusBadge status={s.status} /> · {s.visitorName} visiting {s.hostName}
+        <StatusBadge status={s.status} /> · {s.visitorName}{isPlaceholderHost(s.hostName) ? '' : ` visiting ${s.hostName}`}
       </PageHeader>
       <ErrorBanner error={error} />
 
@@ -61,7 +62,7 @@ export default function VisitDetail() {
           <h2>Visit</h2>
           <table><tbody>
             <tr><th scope="row">Category</th><td>{s.categoryName} {d.requiresDeviceCustody && <Badge tone="info">device custody</Badge>}</td></tr>
-            <tr><th scope="row">Host</th><td>{s.hostName}</td></tr>
+            <tr><th scope="row">Host</th><td>{hostLabel(s.hostName)}</td></tr>
             <tr><th scope="row">Purpose</th><td>{s.purpose || '—'}</td></tr>
             <tr><th scope="row">Registered</th><td>{fmtDateTime(s.createdAt)}</td></tr>
             <tr><th scope="row">Identity check</th><td>{d.idVerification ? `${d.idVerification.replace('_', ' ').toLowerCase()} · ${fmtTime(d.verifiedAt)}` : '—'}

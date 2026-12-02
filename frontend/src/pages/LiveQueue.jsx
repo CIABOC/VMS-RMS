@@ -4,14 +4,17 @@ import { useApi } from '../hooks/useApi.js';
 import { ErrorBanner, Loading, PageHeader } from '../components/ui.jsx';
 import Icon from '../components/Icons.jsx';
 import { VISIT_STATUS, fmtMinutes, fmtTime, minutesSince } from '../utils/format.js';
+import { isPlaceholderHost } from '../config/placeholderHost.js';
 
-const LANES = [
+// `paused` lanes are hidden from the board for now (UI only). Remove the flag to show them again.
+const ALL_LANES = [
   { title: 'Registration in progress', hint: 'ID check and signature', statuses: ['PENDING_VERIFICATION', 'PENDING_SIGNATURE'], tone: 't-warning', icon: 'pen' },
-  { title: 'Waiting for host', hint: 'Host has been notified', statuses: ['WAITING', 'DELAYED'], tone: 't-info', icon: 'clock' },
+  { title: 'Waiting for host', hint: 'Host has been notified', statuses: ['WAITING', 'DELAYED'], tone: 't-info', icon: 'clock', paused: true },
   { title: 'Accepted - approve entry', hint: 'Ready to issue a badge', statuses: ['ACCEPTED'], tone: 't-good', icon: 'check' },
   { title: 'In premises', hint: 'Inside the building', statuses: ['IN_PREMISES'], tone: 't-navy', icon: 'building' },
   { title: 'Declined - see out', hint: 'Escort out of reception', statuses: ['DECLINED'], tone: 't-serious', icon: 'x' },
 ];
+const LANES = ALL_LANES.filter((l) => !l.paused);
 
 const TONE_OF = { good: 't-good', info: 't-info', warning: 't-warning', serious: 't-serious', '': 't-muted' };
 
@@ -78,7 +81,7 @@ export default function LiveQueue() {
                             <span className={`badge ${s.tone}`}>{s.label}</span>
                           </div>
                           <div className="q-name">{v.visitorName}</div>
-                          <div className="small muted">to {v.hostName} · {v.categoryName}</div>
+                          <div className="small muted">{isPlaceholderHost(v.hostName) ? 'No host' : `to ${v.hostName}`} · {v.categoryName}</div>
                           <div className="q-meta">
                             <Icon name="clock" size={13} />
                             {v.status === 'DELAYED' && v.delayUntil ? `Delayed until ${fmtTime(v.delayUntil)}` :

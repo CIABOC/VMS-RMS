@@ -6,9 +6,19 @@ import { Empty, ErrorBanner, Field, PageHeader } from '../components/ui.jsx';
 import IdScanner from '../components/IdScanner.jsx';
 import Icon from '../components/Icons.jsx';
 import { parseNic } from '../utils/idParse.js';
+import { PLACEHOLDER_HOST_NAME, isPlaceholderHost } from '../config/placeholderHost.js';
 import { ID_TYPES, fmtDate, fmtTime, isoDate } from '../utils/format.js';
 
-const EMPTY_VISITOR = { fullName: '', idType: 'NIC', idNumber: '', mobile: '', email: '', organization: '', address: '', dateOfBirth: '' };
+/** Appointments (screen 09) are paused for now, so the picker below is hidden. UI only. */
+const APPOINTMENTS_PAUSED = true;
+
+/**
+ * Host officer selection is paused for now (UI only): the form does not ask for a host and sends
+ * the placeholder host instead (see config/placeholderHost.js). Set to false to ask again.
+ */
+const HOST_SELECTION_PAUSED = true;
+
+const EMPTY_VISITOR ={ fullName: '', idType: 'NIC', idNumber: '', mobile: '', email: '', organization: '', address: '', dateOfBirth: '' };
 
 /** Screen 03 - register a visitor: find or create the profile, then open a visit. */
 export default function RegisterVisitor() {
@@ -19,7 +29,7 @@ export default function RegisterVisitor() {
   return (
     <div className="rx">
       <PageHeader no="03" title="Register visitor">
-        Search for an existing profile first to avoid duplicates. Then choose the category and host.
+        Search for an existing profile first to avoid duplicates. Then choose the visit category.
       </PageHeader>
       <ol className="steps" aria-label="Registration steps">
         {STEPS.map((s, i) => {
@@ -47,7 +57,7 @@ export default function RegisterVisitor() {
 
 const STEPS = [
   { title: 'Find the visitor', hint: 'Search or scan the ID' },
-  { title: 'Visit details', hint: 'Category, host, purpose' },
+  { title: 'Visit details', hint: HOST_SELECTION_PAUSED ? 'Category and purpose' : 'Category, host, purpose' },
   { title: 'Verify identity', hint: 'Check the document' },
   { title: 'Signature', hint: 'Visitor acknowledgement' },
 ];
@@ -62,7 +72,7 @@ function RegisterGuide() {
       <ol>
         <li><span className="g-ico"><Icon name="search" size={17} /></span><span><b>Search first</b>Type a name, NIC, passport number or mobile to reuse an existing profile.</span></li>
         <li><span className="g-ico"><Icon name="camera" size={17} /></span><span><b>Scan the ID</b>The camera reads the document and fills the visitor form for you.</span></li>
-        <li><span className="g-ico"><Icon name="users" size={17} /></span><span><b>Choose category &amp; host</b>Link today's appointment when the category requires one.</span></li>
+        <li><span className="g-ico"><Icon name="users" size={17} /></span><span><b>{HOST_SELECTION_PAUSED ? 'Choose the category' : <>Choose category &amp; host</>}</b>{HOST_SELECTION_PAUSED ? 'Pick the visitor category and, optionally, note the purpose.' : APPOINTMENTS_PAUSED ? 'Pick the visitor category and the officer they are here to see.' : "Link today's appointment when the category requires one."}</span></li>
         <li><span className="g-ico"><Icon name="shield" size={17} /></span><span><b>Verify &amp; sign</b>Confirm the identity, then capture the visitor's signature.</span></li>
       </ol>
       <div className="tip">
@@ -326,26 +336,40 @@ function VisitForm({ visitor, onBack, onCreated }) {
   const [f, setF] = useState({ categoryId: '', hostId: '', appointmentId: '', purpose: '' });
   const today = isoDate();
   const tomorrow = isoDate(new Date(Date.now() + 86400000));
-  const apptPath = f.hostId
-    ? `/appointments${qs({ hostId: f.hostId, from: new Date(today + 'T00:00:00').toISOString(), to: new Date(tomorrow + 'T00:00:00').toISOString() })}`
+  const apptPath = f.hostId && !APPOINTMENTS_PAUSED
+    ?`/appointments${qs({ hostId: f.hostId, from: new Date(today + 'T00:00:00').toISOString(), to: new Date(tomorrow + 'T00:00:00').toISOString() })}`
     : null;
   const { data: appts } = useApi(apptPath);
   const { busy, error, run } = useAction();
   const category = categories?.find((c) => String(c.id) === String(f.categoryId));
+  // The backend needs a host on every visit, so the placeholder host account is sent when
+  // no host is picked (always, while host selection is paused).
+  const placeholder = (hosts || []).find(isPlaceholderHost);
+  const realHosts = (hosts || []).filter((h) => !isPlaceholderHost(h));
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value, ...(k === 'hostId' ? { appointmentId: '' } : {}) });
+  const blocked = HOST_SELECTION_PAUSED && hosts && !placeholder;
+
+  // Only one category to choose from: pick it so the receptionist does not have to.
+  useEffect(() => {
+    if (categories?.length === 1 && !f.categoryId) setF((x) => ({ ...x, categoryId: String(categories[0].id) }));
+  }, [categories]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = (e) => {
     e.preventDefault();
     run(async () => onCreated(await api.post('/visits', {
       visitorId: visitor.id,
       categoryId: Number(f.categoryId),
-      hostId: Number(f.hostId),
+      hostId: Number((!HOST_SELECTION_PAUSED && f.hostId) || placeholder?.id),
       appointmentId: f.appointmentId ? Number(f.appointmentId) : null,
       purpose: f.purpose,
     })));
   };
 
   const scheduled = (appts || []).filter((a) => a.status === 'SCHEDULED');
+  // The per-host daily limit applies to the placeholder too; say so in plain words.
+  const shownError = error && placeholder && /daily limit/i.test(error.message || '') && error.message.includes(placeholder.fullName)
+    ? new Error('Today\'s registration limit has been reached. Ask a System Administrator to raise "Max visits per host per day" on screen 14.')
+    : error;
 
   return (
     <form className="card t-gold" onSubmit={submit} aria-labelledby="visit-h">
@@ -361,40 +385,62 @@ function VisitForm({ visitor, onBack, onCreated }) {
           {visitor.idScanAt ? `ID scanned ${fmtDate(visitor.idScanAt)}` : 'No stored ID scan'}
         </span>
       </div>
-      <ErrorBanner error={error} />
+      <ErrorBanner error={shownError} />
       {categories && categories.length === 0 && (
         <div className="alert warning">No visitor categories exist yet. A System Administrator must add them on screen 14.</div>
       )}
-      {hosts && hosts.length === 0 && (
+      {blocked && (
+        <div className="alert serious" role="alert">
+          Registration can't be completed yet. On screen 14 (Staff and roles), a System Administrator needs a staff
+          account named “{PLACEHOLDER_HOST_NAME}” that has the <b>Host officer</b> role and is ticked <b>Active</b>.
+          Then reload this page.
+        </div>
+      )}
+      {!HOST_SELECTION_PAUSED && hosts && realHosts.length === 0 && (
         <div className="alert warning">No host officers exist yet. A System Administrator must add staff with the Host officer role.</div>
       )}
       <div className="form-grid" style={{ marginTop: 8 }}>
         <Field label="Visitor category">
-          <select required value={f.categoryId} onChange={set('categoryId')}>
+          <select required value={f.categoryId} onChange={set('categoryId')} autoFocus>
             <option value="">Choose…</option>
             {(categories || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </Field>
-        <Field label="Host officer">
-          <select required value={f.hostId} onChange={set('hostId')}>
-            <option value="">Choose…</option>
-            {(hosts || []).map((h) => <option key={h.id} value={h.id}>{h.fullName}{h.department ? ` — ${h.department}` : ''}</option>)}
-          </select>
+        <Field label="Purpose of visit" hint="Optional">
+          <input value={f.purpose} onChange={set('purpose')} maxLength={500} placeholder="e.g. Meeting, document submission" />
         </Field>
-        <Field label="Today's appointment" hint={category?.requiresAppointment ? 'Required for this category' : 'Optional'}>
-          <select value={f.appointmentId} onChange={set('appointmentId')} required={!!category?.requiresAppointment} disabled={!f.hostId}>
-            <option value="">{f.hostId ? (scheduled.length ? 'None' : 'No appointments today') : 'Choose a host first'}</option>
-            {scheduled.map((a) => <option key={a.id} value={a.id}>{fmtTime(a.startsAt)}–{fmtTime(a.endsAt)} · {a.visitorName}</option>)}
-          </select>
-        </Field>
-        <Field label="Purpose of visit"><input value={f.purpose} onChange={set('purpose')} maxLength={500} /></Field>
+        {!HOST_SELECTION_PAUSED && (
+          <Field label="Host officer" hint={placeholder ? 'Optional. With no host, the visit is accepted straight after signing.' : undefined}>
+            <select required={!placeholder} value={f.hostId} onChange={set('hostId')}>
+              <option value="">{placeholder ? 'No host (optional)' : 'Choose…'}</option>
+              {realHosts.map((h) => <option key={h.id} value={h.id}>{h.fullName}{h.department ? ` — ${h.department}` : ''}</option>)}
+            </select>
+          </Field>
+        )}
+        {!APPOINTMENTS_PAUSED && (
+          <Field label="Today's appointment" hint={category?.requiresAppointment ? 'Required for this category' : 'Optional'}>
+            <select value={f.appointmentId} onChange={set('appointmentId')} required={!!category?.requiresAppointment} disabled={!f.hostId}>
+              <option value="">{f.hostId ? (scheduled.length ? 'None' : 'No appointments today') : 'Choose a host first'}</option>
+              {scheduled.map((a) => <option key={a.id} value={a.id}>{fmtTime(a.startsAt)}–{fmtTime(a.endsAt)} · {a.visitorName}</option>)}
+            </select>
+          </Field>
+        )}
       </div>
+      {(HOST_SELECTION_PAUSED || APPOINTMENTS_PAUSED) && (
+        <div className="soon-note" role="note">
+          <span className="badge info">Coming soon</span>
+          <span>
+            {HOST_SELECTION_PAUSED && APPOINTMENTS_PAUSED ? 'Host officer and appointment selection' : HOST_SELECTION_PAUSED ? 'Host officer selection' : 'Appointment selection'}.
+            {HOST_SELECTION_PAUSED && ' For now the visit is accepted as soon as the visitor signs.'}
+          </span>
+        </div>
+      )}
       {category?.requiresDeviceCustody && (
         <div className="alert info" style={{ marginTop: 12 }}>This category requires the visitor's devices to be held at reception (screen 12).</div>
       )}
       <div className="actions" style={{ marginTop: 16 }}>
         <button type="button" className="btn" onClick={onBack}>Change visitor</button>
-        <button className="btn primary" disabled={busy}>{busy ? 'Registering…' : 'Register and verify identity'}</button>
+        <button className="btn primary" disabled={busy || blocked}>{busy ? 'Registering…' : 'Register and verify identity'}</button>
       </div>
     </form>
   );
