@@ -3,7 +3,7 @@ package lk.gov.ciaboc.rvm.visitor;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Past;
+import jakarta.validation.constraints.PastOrPresent;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lk.gov.ciaboc.rvm.audit.AuditService;
@@ -52,7 +52,7 @@ public class VisitorController {
             @Email @Size(max = 255) String email,
             @Size(max = 200) String organization,
             @Size(max = 500) String address,
-            @Past LocalDate dateOfBirth) {}
+            @PastOrPresent LocalDate dateOfBirth) {}
 
     @GetMapping
     public List<Visitor> search(@RequestParam String q) {
