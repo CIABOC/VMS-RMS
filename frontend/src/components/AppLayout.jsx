@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext.jsx';
-import { menuFor } from '../config/screens.js';
+import { isComingSoon, menuFor } from '../config/screens.js';
 import { ROLES } from '../config/roles.js';
 import Crest from './Crest.jsx';
 import Wordmark from './Wordmark.jsx';
@@ -33,11 +33,15 @@ export default function AppLayout() {
           {groups.map((g) => (
             <div key={g}>
               <div className="nav-group">{g}</div>
-              {items.filter((s) => s.group === g).map((s) => (
+              {items.filter((s) => s.group === g).map((s) => (isComingSoon(s, roles) ? (
+                <span key={s.no} className="nav-soon" aria-disabled="true">
+                  <span className="no">{s.no}</span>{s.title}<span className="soon-tag">Soon</span>
+                </span>
+              ) : (
                 <NavLink key={s.no} to={s.path} end={s.path === '/gate'}>
                   <span className="no">{s.no}</span>{s.title}
                 </NavLink>
-              ))}
+              )))}
             </div>
           ))}
         </nav>
