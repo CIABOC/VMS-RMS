@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext.jsx';
-import { SCREENS, rolesCovered, screensFor } from '../config/screens.js';
+import { SCREENS, isComingSoon, rolesCovered, screensFor } from '../config/screens.js';
 
 /**
  * Home launcher - the working version of the prototype's index page.
@@ -29,16 +29,23 @@ export default function Home() {
         <div className="card">You have no screens assigned yet. Ask a System Administrator to give you a role.</div>
       ) : (
         <nav aria-label="Your screens" className="launch">
-          {mine.map((s) => (
-            <Link key={s.no} to={s.path}>
-              <span className="no" aria-hidden="true">{s.no}</span>
-              <span>
-                <span className="badge" style={{ marginBottom: 6 }}>{s.group}</span>
-                <h3>{s.title}</h3>
-                <p>{s.summary}</p>
-              </span>
-            </Link>
-          ))}
+          {mine.map((s) => {
+            const soon = isComingSoon(s, roles);
+            const body = (
+              <>
+                <span className="no" aria-hidden="true">{s.no}</span>
+                <span>
+                  <span className="badge" style={{ marginBottom: 6 }}>{s.group}</span>
+                  {soon && <span className="badge info" style={{ marginBottom: 6, marginLeft: 6 }}>Coming soon</span>}
+                  <h3>{s.title}</h3>
+                  <p>{s.summary}</p>
+                </span>
+              </>
+            );
+            return soon
+              ? <div key={s.no} className="launch-soon" aria-disabled="true">{body}</div>
+              : <Link key={s.no} to={s.path}>{body}</Link>;
+          })}
         </nav>
       )}
     </>
