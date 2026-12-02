@@ -41,14 +41,14 @@ export default function App() {
         <Route path="visits/:id" element={<RequireAuth roles={R}><VisitDetail /></RequireAuth>} />
         <Route path="queue" element={<RequireAuth roles={R}><LiveQueue /></RequireAuth>} />
         <Route path="host" element={<RequireAuth roles={['HOST_OFFICER']}><HostInbox /></RequireAuth>} />
-        <Route path="appointments" element={<RequireAuth roles={['RECEPTIONIST', 'HOST_OFFICER']}><Appointments /></RequireAuth>} />
+        <Route path="appointments" element={<RequireAuth roles={['RECEPTIONIST', 'HOST_OFFICER']} screen="09"><Appointments /></RequireAuth>} />
         <Route path="gate" element={<RequireAuth roles={GATE}><GateConsole /></RequireAuth>} />
         <Route path="gate/dashboard" element={<RequireAuth roles={GATE}><GateDashboard /></RequireAuth>} />
-        <Route path="devices" element={<RequireAuth roles={R}><DeviceCustody /></RequireAuth>} />
+        <Route path="devices" element={<RequireAuth roles={R} screen="12"><DeviceCustody /></RequireAuth>} />
         <Route path="insights" element={<RequireAuth roles={['MANAGEMENT']}><ManagementDashboard /></RequireAuth>} />
         <Route path="admin" element={<RequireAuth roles={['SYSTEM_ADMIN']}><AdminMasterData /></RequireAuth>} />
         <Route path="audit" element={<RequireAuth roles={['SYSTEM_ADMIN', 'SECURITY_SUPERVISOR']}><AuditLog /></RequireAuth>} />
-        <Route path="cards/check" element={<RequireAuth roles={[...R, ...GATE]}><CardCheck /></RequireAuth>} />
+        <Route path="cards/check" element={<RequireAuth roles={[...R, ...GATE]} screen="16"><CardCheck /></RequireAuth>} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
